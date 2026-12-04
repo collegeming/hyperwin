@@ -52,6 +52,26 @@
         <service android:name=".GpuService" android:process=":gpu" android:exported="false" />
         <!-- Direct3D programs other than the desktop's, so one that crashes leaves the desktop up. -->
         <service android:name=".GameGpuService" android:process=":games" android:exported="false" />
+        <service android:name=".AppGpuService1" android:process=":appgpu1" android:exported="false" />
+        <service android:name=".AppGpuService2" android:process=":appgpu2" android:exported="false" />
+        <service android:name=".AppGpuService3" android:process=":appgpu3" android:exported="false" />
+        <service android:name=".AppGpuService4" android:process=":appgpu4" android:exported="false" />
+        <service android:name=".AppGpuService5" android:process=":appgpu5" android:exported="false" />
+        <service android:name=".AppGpuService6" android:process=":appgpu6" android:exported="false" />
+        <service android:name=".AppGpuService7" android:process=":appgpu7" android:exported="false" />
+        <service android:name=".AppGpuService8" android:process=":appgpu8" android:exported="false" />
+        <service android:name=".AppGpuService9" android:process=":appgpu9" android:exported="false" />
+        <service android:name=".AppGpuService10" android:process=":appgpu10" android:exported="false" />
+        <service android:name=".AppGpuService11" android:process=":appgpu11" android:exported="false" />
+        <service android:name=".AppGpuService12" android:process=":appgpu12" android:exported="false" />
+        <service android:name=".AppGpuService13" android:process=":appgpu13" android:exported="false" />
+        <service android:name=".AppGpuService14" android:process=":appgpu14" android:exported="false" />
+        <service android:name=".AppGpuService15" android:process=":appgpu15" android:exported="false" />
+        <service android:name=".AppGpuService16" android:process=":appgpu16" android:exported="false" />
+        <service android:name=".AppGpuService17" android:process=":appgpu17" android:exported="false" />
+        <service android:name=".AppGpuService18" android:process=":appgpu18" android:exported="false" />
+        <service android:name=".AppGpuService19" android:process=":appgpu19" android:exported="false" />
+        <service android:name=".AppGpuService20" android:process=":appgpu20" android:exported="false" />
         <service android:name=".WindowsService" android:exported="false"
             android:foregroundServiceType="mediaPlayback|microphone" />
         <provider

@@ -13,6 +13,7 @@
 #include <vulkan/vulkan_core.h>
 
 #include "hwgpu_host.h"
+#include "renderer_heap.h"
 
 #include <hw_d3d.h>
 
@@ -197,6 +198,7 @@ static void set_scanout_visible(bool vis) {
 }
 hwgpu_handoff_cb g_handoff_cb = nullptr;
 hwgpu_hole_cb g_hole_cb = nullptr;
+hwgpu_override_cb g_override_cb = nullptr;
 bool g_remote_hole = false;  // desktop: a windowed game in the games process shows through g_scan.hole
 std::thread g_thread;
 std::vector<vgpu_resp_capset_info> g_capsets;
@@ -2264,10 +2266,39 @@ int hwgpu_host_start(void* window, size_t window_bytes, void* heap, size_t heap_
         g_heap_size = heap_bytes & ~(kHeapPage - 1);
         g_heap_free.clear();
         g_heap_used.clear();
-        // Each process allocates from its own half, so neither hands out memory the other uses.
+        // Game renderers receive disjoint slices of the second half. With no
+        // partition configuration the original single games process gets all of it.
         uint64_t half = (g_heap_size / 2) & ~(kHeapPage - 1);
-        if (g_role == 1) g_heap_free[half] = g_heap_size - half;
-        else g_heap_free[0] = half;
+        if (g_role == 1) {
+            auto read_number = [](const char* key, unsigned long fallback, bool* valid) {
+                const char* text = getenv(key);
+                if (!text || !*text) return fallback;
+                char* end = nullptr;
+                errno = 0;
+                unsigned long n = strtoul(text, &end, 10);
+                if (errno || !end || *end || text[0] == '-') *valid = false;
+                return n;
+            };
+            bool valid = true;
+            unsigned long count = read_number("HWGPU_HEAP_COUNT", 1, &valid);
+            unsigned long index = read_number("HWGPU_HEAP_INDEX", 0, &valid);
+            if (!valid || !count || count > HWGPU_CHANNELS + 1 || index >= count) {
+                LOG("invalid games heap partition %lu/%lu", index, count);
+                g_heap = nullptr;
+                g_heap_size = 0;
+                return -EINVAL;
+            }
+            const auto range = renderer_heap::game_range(g_heap_size, kHeapPage, uint32_t(index), uint32_t(count));
+            if (!range.size) {
+                LOG("games heap too small for %lu partitions", count);
+                g_heap = nullptr;
+                g_heap_size = 0;
+                return -ENOMEM;
+            }
+            g_heap_free[range.offset] = range.size;
+            LOG("games heap partition %lu/%lu: offset=%llu size=%llu", index, count,
+                (unsigned long long)range.offset, (unsigned long long)range.size);
+        } else g_heap_free[0] = half;
     }
     if (g_role == 1) {
         // The games process serves only the channels handed to it, through libhwd3d.so: no gfxstream,
@@ -3329,9 +3360,14 @@ void hwgpu_host_stop(void) {
 
 // ---- the desktop and games processes ----
 
-void hwgpu_host_set_callbacks(hwgpu_handoff_cb handoff, hwgpu_hole_cb hole) {
+void hwgpu_host_set_callbacks(hwgpu_handoff_cb handoff, hwgpu_hole_cb hole, hwgpu_override_cb has_override) {
     g_handoff_cb = handoff;
     g_hole_cb = hole;
+    g_override_cb = has_override;
+}
+
+int hwgpu_host_has_override(const char* exe) {
+    return g_role == 0 && g_override_cb && exe && *exe ? g_override_cb(exe) : 0;
 }
 
 int hwgpu_host_role(void) { return g_role; }
@@ -3357,6 +3393,14 @@ int hwgpu_host_adopt(uint32_t slot, uint32_t generation, const char* exe, const 
             return fn;
         }();
         adopt = hwgl_adopt;
+    } else if (conf && strncmp(conf, "hwvk:", 5) == 0) {
+        static hwd3d_adopt_fn hwvk_adopt = [] {
+            void* lib = dlopen("libhwvk.so", RTLD_NOW | RTLD_LOCAL);
+            auto fn = lib ? reinterpret_cast<hwd3d_adopt_fn>(dlsym(lib, "hwvk_adopt")) : nullptr;
+            if (!fn) LOG("no HwVk adopt: %s", dlerror());
+            return fn;
+        }();
+        adopt = hwvk_adopt;
     } else {
         static hwd3d_adopt_fn d3d_adopt = [] {
             void* lib = dlopen("libhwd3d.so", RTLD_NOW | RTLD_LOCAL);
@@ -3390,6 +3434,16 @@ int hwgpu_host_adopt(uint32_t slot, uint32_t generation, const char* exe, const 
         g_hwd3d_threads--;
     }).detach();
     return 1;
+}
+
+void hwgpu_host_game_died(uint32_t slot, uint32_t generation) {
+    if (g_role != 0 || !g_window || slot >= HWGPU_CHANNELS) return;
+    Slot& s = g_slots[slot];
+    if (!s.handed || s.generation != generation) return;
+    s.handed = false;
+    hwgpu_ctl* c = hwgpu_chan_ctl(chan_base(slot));
+    if (hwgpu_alive(c, generation)) __atomic_store_n(&c->host_state, HWGPU_HOST_IDLE, __ATOMIC_RELEASE);
+    LOG("channel %u: its game renderer ended, dropping it", slot);
 }
 
 void hwgpu_host_games_died(void) {

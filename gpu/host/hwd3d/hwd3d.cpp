@@ -5,6 +5,7 @@
 // calls DXVK (built for Android by build.sh). Every object the guest holds is a handle into the
 // channel's table, checked for type and generation on every use. The generated thunks
 // (gen_thunks.py) read the arguments of most methods; the rest are below.
+#include "share_namespace.h"
 #include <windows.h>
 #include <d3d11_3.h>
 #include <d3d9.h>
@@ -118,6 +119,7 @@ extern "C" void hwgpu_host_game_frame_done(uint32_t slot);
 extern "C" void hwgpu_host_wait_game_frames(uint32_t timeout_ms);
 extern "C" int hwgpu_host_handoff(uint32_t slot, uint32_t generation, const char* exe, const char* conf);
 extern "C" int hwgpu_host_role(void);
+extern "C" int hwgpu_host_has_override(const char* exe);
 extern "C" void hwgpu_host_show_game_buffer(uint32_t slot, uint32_t generation, void* ahb, uint32_t width, uint32_t height, int vsync);
 extern "C" void hwgpu_host_hide_game_buffer(uint32_t slot);
 extern "C" void hwgpu_host_show_window_buffer(uint32_t slot, void* ahb, uint32_t width, uint32_t height, int32_t x, int32_t y, uint32_t cw, uint32_t ch, const uint32_t* crop, int vsync);
@@ -1843,7 +1845,11 @@ void setup_dxvk() {
     if (!getenv("DXVK_LOG_LEVEL")) setenv("DXVK_LOG_LEVEL", level[0] ? level : "warn", 1);
     if (!getenv("DXVK_LOG_PATH")) setenv("DXVK_LOG_PATH", getenv("XDG_CACHE_HOME"), 1);
 
-    load_dxvk_set(nullptr, g_dxvk_desktop);
+    const char* desktop_dir = getenv("HWD3D_DESKTOP_DXVK_DIR");
+    if (!load_dxvk_set(desktop_dir && desktop_dir[0] ? desktop_dir : nullptr, g_dxvk_desktop)) {
+        LOG("Desktop DXVK failed to load; falling back to built-in DXVK-Sarek");
+        load_dxvk_set(nullptr, g_dxvk_desktop);
+    }
     const char* dir = getenv("HWD3D_DXVK_DIR");
     if (dir && dir[0]) {
         if (!load_dxvk_set(dir, g_dxvk_games)) {
@@ -1863,7 +1869,7 @@ void setup_dxvk() {
 const Dxvk& chan_dxvk(Chan& c) {
     setup_dxvk();
     if (!c.dxvk) {
-        bool desktop = is_desktop_program(c.exe);
+        bool desktop = hwgpu_host_role() == 0 && is_desktop_program(c.exe);
         c.is_desktop = desktop;
         c.dxvk = desktop ? &g_dxvk_desktop : &g_dxvk_games;
         LOG("channel %u: '%s' -> %s (%s, vulkan=%s)", c.slot, c.exe.empty() ? "<unknown>" : c.exe.c_str(),
@@ -1963,14 +1969,39 @@ uint32_t g_next_share = 1;
 // process. Its ids carry kGamesShare, and the desktop asks the games process for the buffer over an abstract
 // Unix socket (same app, so the same sandbox): the id goes one way, the description and the Android hardware
 // buffer come back (AHardwareBuffer_sendHandleToUnixSocket).
-constexpr uint32_t kGamesShare = 0x40000000u;
-const char kShareSocket[] = "hyperwin-gpu-shares";
+constexpr uint32_t kGamesShare = hwshare::games;
 
-socklen_t share_addr(sockaddr_un* a) {
+// Renderer zero is the original shared games renderer. Higher IDs are reserved
+// for independently configured renderers and must be unique while running.
+uint32_t share_renderer_id() {
+    const char* value = getenv("HWGPU_RENDERER_ID");
+    if (!value || !*value) return 0;
+    char* end = nullptr;
+    unsigned long id = strtoul(value, &end, 10);
+    if (!end || *end || id > hwshare::renderer_mask) {
+        LOG("invalid HWGPU_RENDERER_ID '%s'; shared surface creation disabled", value);
+        return hwshare::renderer_mask + 1;
+    }
+    return uint32_t(id);
+}
+
+// Called under g_shared_lock. Never reuse an ID that is still live.
+uint32_t next_shared_id() {
+    if (hwgpu_host_role() != 1) return g_next_share++;
+    const uint32_t renderer = share_renderer_id();
+    if (renderer > hwshare::renderer_mask) return 0;
+    // Openers may cache imported surfaces, so IDs must not be reused during a
+    // renderer lifetime even after the original surface has been released.
+    if (g_next_share > hwshare::local_mask) return 0;
+    return hwshare::make(renderer, g_next_share++);
+}
+
+socklen_t share_addr(sockaddr_un* a, uint32_t renderer) {
     memset(a, 0, sizeof *a);
     a->sun_family = AF_UNIX;
-    memcpy(a->sun_path + 1, kShareSocket, sizeof kShareSocket - 1);   // abstract: leading NUL
-    return socklen_t(offsetof(sockaddr_un, sun_path) + 1 + sizeof kShareSocket - 1);
+    const int len = hwshare::socket_name(a->sun_path + 1, sizeof(a->sun_path) - 1, renderer);
+    if (len < 0) return 0;
+    return socklen_t(offsetof(sockaddr_un, sun_path) + 1 + size_t(len));
 }
 
 void share_server();
@@ -1985,8 +2016,9 @@ void start_share_server() {
 void share_server() {
     int s = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     sockaddr_un a;
-    socklen_t n = share_addr(&a);
-    if (s < 0 || bind(s, reinterpret_cast<sockaddr*>(&a), n) || listen(s, 8)) {
+    const uint32_t renderer = share_renderer_id();
+    socklen_t n = renderer <= hwshare::renderer_mask ? share_addr(&a, renderer) : 0;
+    if (s < 0 || !n || bind(s, reinterpret_cast<sockaddr*>(&a), n) || listen(s, 8)) {
         LOG("shared surfaces: no socket for the desktop process (%s)", strerror(errno));
         if (s >= 0) close(s);
         return;
@@ -2016,8 +2048,8 @@ void share_server() {
 bool fetch_games_share(uint32_t id, AHardwareBuffer** ahb, D3D11_TEXTURE2D_DESC* desc) {
     int s = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     sockaddr_un a;
-    socklen_t n = share_addr(&a);
-    bool ok = s >= 0 && !connect(s, reinterpret_cast<sockaddr*>(&a), n) && send(s, &id, sizeof id, MSG_NOSIGNAL) == sizeof id;
+    socklen_t n = share_addr(&a, hwshare::renderer(id));
+    bool ok = s >= 0 && n && !connect(s, reinterpret_cast<sockaddr*>(&a), n) && send(s, &id, sizeof id, MSG_NOSIGNAL) == sizeof id;
     struct { int32_t status; D3D11_TEXTURE2D_DESC desc; } reply{};
     ok = ok && recv(s, &reply, sizeof reply, MSG_WAITALL) == sizeof reply && !reply.status &&
          AHardwareBuffer_recvHandleFromUnixSocket(s, ahb) == 0 && *ahb;
@@ -2031,7 +2063,7 @@ bool fetch_games_share(uint32_t id, AHardwareBuffer** ahb, D3D11_TEXTURE2D_DESC*
 // HWGPU_VK_LOADER for games. Games never fall back to another stack on loader failure.
 PFN_vkGetInstanceProcAddr vk_gipa(bool desktop) {
     static PFN_vkGetInstanceProcAddr gipa_stock, gipa_games;
-    if (desktop) {
+    if (desktop && !getenv("HWGPU_DESKTOP_LAYERS")) {
         if (!gipa_stock)
             if (void* l = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL))
                 gipa_stock = reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(l, "vkGetInstanceProcAddr"));
@@ -2449,7 +2481,8 @@ int32_t create_shared(Chan& c, uint32_t device, Rd& r, Wr& w) {
     uint32_t id;
     {
         std::lock_guard<std::mutex> g(g_shared_lock);
-        id = g_next_share++ | (hwgpu_host_role() == 1 ? kGamesShare : 0);
+        id = next_shared_id();
+        if (!id) { tex->Release(); return E_FAIL; }
         g_shared[id] = sp;
     }
     start_share_server();
@@ -2489,7 +2522,7 @@ int32_t open_shared(Chan& c, uint32_t device, Rd& r, Wr& w) {
     if (!sp) {
         // Made in the games process: borrowed for this open only. DXVK's texture keeps the memory.
         AHardwareBuffer* ahb = nullptr;
-        if (!(id & kGamesShare) || hwgpu_host_role() == 1 || !fetch_games_share(id, &ahb, &d)) return E_INVALIDARG;
+        if (!(id & kGamesShare) || !fetch_games_share(id, &ahb, &d)) return E_INVALIDARG;
         sp = std::make_shared<Shared>();
         sp->ahb = ahb;
         sp->desc = d;
@@ -3289,7 +3322,7 @@ int32_t scanout(Chan& c, const hwd3d_call& call, Rd& r, Wr& wr) {
     }
     // A program's surface that DWM flips straight to the screen (DirectFlip) lives in the games process. Borrow it
     // once per id and keep it for the channel: the same few buffers come round again. Ids are never reused.
-    if (!sp && (id & kGamesShare) && hwgpu_host_role() != 1) {
+    if (!sp && (id & kGamesShare)) {
         auto it = c.direct_shares.find(id);
         if (it != c.direct_shares.end()) sp = it->second;
         else {
@@ -3601,7 +3634,8 @@ uint32_t register_d9_share(uint32_t slot, AHardwareBuffer* ahb, uint32_t w, uint
     uint32_t id;
     {
         std::lock_guard<std::mutex> g(g_shared_lock);
-        id = g_next_share++ | (hwgpu_host_role() == 1 ? kGamesShare : 0);
+        id = next_shared_id();
+        if (!id) return 0;
         g_shared[id] = sp;
     }
     start_share_server();
@@ -3912,7 +3946,7 @@ bool handle(Chan& c, const uint8_t* mdata, size_t msize) {
         c.program_seen = true;
         // A program that is not part of the desktop draws in the games process, so its crash leaves
         // the desktop up. Nothing is set up for it yet: the hello holds no state, staging comes later.
-        if (!is_desktop_program(c.exe)) {
+        if (!is_desktop_program(c.exe) || hwgpu_host_has_override(c.exe.c_str())) {
             if (c.stage) {
                 LOG("channel %u: refusing game %s handoff after staging was granted", c.slot, c.exe.c_str());
                 return false;

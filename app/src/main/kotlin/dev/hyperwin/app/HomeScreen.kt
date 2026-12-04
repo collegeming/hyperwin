@@ -32,8 +32,8 @@ class HomeScreen(
         fun forceStop()
         fun showLogs()
         fun reinstall()
-        fun importDriver()
-        fun importDxvk()
+        fun importDriver(done: ((String?) -> Unit)? = null)
+        fun importDxvk(done: ((String?) -> Unit)? = null)
         fun updateGuestDrivers()
         fun onScreenSizeChanged()
     }
@@ -225,6 +225,8 @@ class HomeScreen(
      * The games' Vulkan stack, top first: layers, which stack and can be reordered, over the one
      * driver that is on. The desktop stays on the phone's Vulkan driver. Changes restart games only.
      */
+    private var generalExpanded = false
+
     private fun graphics(): View {
         val list = HwGpu.stack(ctx).toMutableList()
         fun signature() = list.filter { it.on && !HwGpu.isLiveFsr(ctx, it) }.map { it.id }
@@ -236,6 +238,50 @@ class HomeScreen(
             HwGpu.restartGames()
             if (HwGpu.running) setStatus("Games now use ${HwGpu.describe(ctx)}. Restart games using the GPU stack; the desktop stays on the phone's driver.")
         }
+        val box = stackEditor(list, ::apply)
+        val general = Ui.section(ctx, "Default",
+            Ui.text(ctx, M.attr.textAppearanceBodyMedium, M.attr.colorOnSurfaceVariant,
+                "Programs use these settings unless you configure them individually."),
+            openGlBackend(),
+            Ui.text(ctx, M.attr.textAppearanceBodySmall, M.attr.colorOnSurfaceVariant,
+                "Default Vulkan layers and driver for games. Layers run top first; drag to reorder."),
+            box,
+            Ui.row(ctx, "Add a layer or driver", "Add a Vulkan layer or driver from a file.", Ui.chevron(ctx)) {
+                actions.importDriver()
+            },
+            direct3d(),
+            Ui.row(ctx, "Add a DXVK file", "Add a DXVK build for HyperWin.", Ui.chevron(ctx)) {
+                actions.importDxvk()
+            },
+        ).apply {
+            setPadding(ctx.dp(12), 0, ctx.dp(12), ctx.dp(12))
+            val card = getChildAt(1) as com.google.android.material.card.MaterialCardView
+            val header = getChildAt(0) as android.widget.TextView
+            card.setCardBackgroundColor(themeColor(M.attr.colorSurfaceContainerHigh))
+            fun updateExpanded() {
+                card.visibility = if (generalExpanded) View.VISIBLE else View.GONE
+                header.text = if (generalExpanded) "Default  ▾" else "Default  ▸"
+                header.contentDescription = if (generalExpanded) "Default, expanded" else "Default, collapsed"
+            }
+            header.isClickable = true
+            header.isFocusable = true
+            header.setOnClickListener { generalExpanded = !generalExpanded; updateExpanded() }
+            updateExpanded()
+        }
+        return Ui.section(ctx, "Graphics",
+            general,
+            Ui.row(ctx, "Per App", "Desktop environment and programs with shader caches", Ui.chevron(ctx)) {
+                showPerAppGraphics()
+            },
+            shaderCacheRow(),
+        )
+    }
+
+    /**
+     * The Vulkan stack editor: drag to reorder layers, one switch per layer, exactly one driver on.
+     * [changed] runs after every edit; the default saves at once, a program saves with its dialog.
+     */
+    private fun stackEditor(list: MutableList<HwGpu.Entry>, changed: () -> Unit): LinearLayout {
         val box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         lateinit var render: () -> Unit
 
@@ -246,14 +292,15 @@ class HomeScreen(
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton(if (layer != null && e.builtIn) "Use the app's own" else "Remove") { _, _ ->
                     if (layer != null) HwGpu.removeLayer(ctx, layer.library) else HwGpu.deleteDriver(ctx, e.id)
+                    // Keep this list's order and switches; only drop what is gone.
+                    val known = HwGpu.stack(ctx).associateBy { it.id }
+                    val kept = list.filter { it.id in known }
                     list.clear()
-                    list += HwGpu.stack(ctx)
+                    list += kept + known.values.filter { k -> kept.none { it.id == k.id } }.map { it.copy(on = false) }
+                    if (list.none { !it.isLayer && it.on }) list.replaceAll { if (it.id == HwGpu.PHONE) it.copy(on = true) else it }
                     render()
-                    if (layer != null) {
-                        HwGpu.saveStack(ctx, list)
-                        applied = signature()
-                        HwGpu.restartGames()
-                    } else apply()
+                    if (layer != null) HwGpu.restartGames()
+                    changed()
                 }
                 .show()
         }
@@ -263,14 +310,13 @@ class HomeScreen(
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = ctx.dp(64)
             setPadding(ctx.dp(8), ctx.dp(6), ctx.dp(8), ctx.dp(6))
-            setBackgroundColor(themeColor(M.attr.colorSurfaceContainer))
             val row = this
             addView(ImageView(ctx).apply {
                 setImageResource(R.drawable.ic_drag)
                 imageTintList = ColorStateList.valueOf(themeColor(M.attr.colorOnSurfaceVariant))
                 contentDescription = "Drag ${e.label} up or down"
                 setPadding(ctx.dp(12), ctx.dp(12), ctx.dp(12), ctx.dp(12))
-                setOnTouchListener(dragHandle(row, box, list) { apply() })
+                setOnTouchListener(dragHandle(row, box, list) { changed() })
             }, LinearLayout.LayoutParams(ctx.dp(48), ctx.dp(48)))
             val layer = HwGpu.layerFor(ctx, e)
             val manifest = if (e.isLayer) LayerSettings.manifest(ctx, e) else null
@@ -295,9 +341,9 @@ class HomeScreen(
                         ctx, e, manifest, LayerSettings.values(ctx, e, manifest),
                         AvfLaunch.machine != null && !HwGpu.isLiveFsr(ctx, e),
                         onApply = { values ->
-                            val changed = LayerSettings.save(ctx, e, manifest, values)
+                            val changedValues = LayerSettings.save(ctx, e, manifest, values)
                             if (HwGpu.isLiveFsr(ctx, e)) HwGpu.writeFsrLive(ctx)
-                            else if (changed && e.on) {
+                            else if (changedValues && e.on) {
                                 HwGpu.restartGames()
                                 if (HwGpu.running) setStatus("${e.label} settings applied. Games using the GPU stack were restarted; the desktop stays running.")
                             }
@@ -320,7 +366,7 @@ class HomeScreen(
                     else -> list.replaceAll { if (it.isLayer) it else it.copy(on = it.id == HwGpu.PHONE) }
                 }
                 post { render() }
-                apply()
+                changed()
             }.apply { contentDescription = "${e.label} on" })
         }
         render = {
@@ -328,26 +374,7 @@ class HomeScreen(
             list.forEach { box.addView(row(it), LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP)) }
         }
         render()
-        return Ui.section(ctx, "Graphics",
-            openGlBackend(),
-            Ui.text(ctx, M.attr.textAppearanceBodySmall, M.attr.colorOnSurfaceVariant,
-                "These Vulkan layers and drivers apply to games. The Windows desktop stays on the phone's own driver.").apply {
-                setPadding(ctx.dp(20), ctx.dp(14), ctx.dp(20), ctx.dp(8))
-            },
-            box,
-            Ui.row(ctx, "Add a layer or driver", "A .so, or a .zip with one: a Vulkan driver such as Turnip, or a layer such as MaliVK. A layer with the app's file name takes its place.", Ui.chevron(ctx)) {
-                actions.importDriver()
-            },
-            direct3d(),
-            Ui.row(ctx, "Add a DXVK file", "A Direct3D layer built for HyperWin: a .zip with meta.json and libdxvk_*.so (gpu/host/hwd3d/build.sh makes one).", Ui.chevron(ctx)) {
-                actions.importDxvk()
-            },
-            shaderCacheRow(),
-            Ui.text(ctx, M.attr.textAppearanceBodySmall, M.attr.colorOnSurfaceVariant,
-                "Layers that are on run top first, over the one driver that is on. Drag to reorder. " +
-                    "Changes restart games using the GPU stack; the desktop keeps running.").apply {
-                setPadding(ctx.dp(20), ctx.dp(4), ctx.dp(20), ctx.dp(12))
-            })
+        return box
     }
 
     /** OpenGL renderer choice applies to game channels only; changing it replaces :games, not DWM. */
@@ -390,40 +417,31 @@ class HomeScreen(
 
     private fun fillDirect3d() {
         val box = direct3dBox ?: return
+        dxvkRows(box, HwGpu.dxvkChoice(ctx)) { d ->
+            HwGpu.useDxvk(ctx, d.id)
+            HwGpu.restartGames()
+            if (HwGpu.running) setStatus("Games now use ${d.name}. Desktop settings are unchanged.")
+        }
+    }
+
+    /** One switch per DXVK, exactly one on. [pick] runs when another is switched on. */
+    private fun dxvkRows(box: LinearLayout, chosen: String, pick: (HwGpu.Dxvk) -> Unit) {
         box.removeAllViews()
-        // Desktop always stays on the built-in DXVK-Sarek (shown, not changeable).
-        box.addView(LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = ctx.dp(64)
-            setPadding(ctx.dp(20), ctx.dp(6), ctx.dp(20), ctx.dp(6))
-            setBackgroundColor(themeColor(M.attr.colorSurfaceContainer))
-            addView(Ui.column(ctx,
-                Ui.text(ctx, M.attr.textAppearanceBodyLarge, value = "Desktop: ${HwGpu.DXVK_SHIPPED_NAME}, built in"),
-                Ui.text(ctx, M.attr.textAppearanceBodyMedium, M.attr.colorOnSurfaceVariant,
-                    "Phone's own driver, no add-ons"),
-            ), LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
-        }, LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP))
-        val choice = HwGpu.dxvkChoice(ctx)
+        var choice = chosen
         for (d in HwGpu.dxvkList(ctx)) {
             box.addView(LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 minimumHeight = ctx.dp(64)
                 setPadding(ctx.dp(20), ctx.dp(6), ctx.dp(8), ctx.dp(6))
-                setBackgroundColor(themeColor(M.attr.colorSurfaceContainer))
                 addView(Ui.column(ctx,
                     Ui.text(ctx, M.attr.textAppearanceBodyLarge, value = "Games: ${d.name}"),
                     Ui.text(ctx, M.attr.textAppearanceBodyMedium, M.attr.colorOnSurfaceVariant,
                         if (d.builtIn) "Default for games (built in)." else "Added from a file. Only affects games."),
                 ), LinearLayout.LayoutParams(0, Ui.WRAP, 1f).apply { marginEnd = ctx.dp(8) })
                 addView(Ui.switch(ctx, d.id == choice) { on ->
-                    if (on && d.id != choice) {
-                        HwGpu.useDxvk(ctx, d.id)
-                        HwGpu.restartGames()
-                        if (HwGpu.running) setStatus("Games now use ${d.name}. Desktop stays on ${HwGpu.DXVK_SHIPPED_NAME}.")
-                    }
-                    post { fillDirect3d() }
+                    if (on && d.id != choice) { choice = d.id; pick(d) }
+                    post { dxvkRows(box, choice, pick) }
                 }.apply { contentDescription = "Games ${d.name} on" })
                 if (d.builtIn) addView(View(ctx), LinearLayout.LayoutParams(ctx.dp(48), ctx.dp(48)))
                 else addView(Ui.iconButton(ctx, R.drawable.ic_close, "Remove ${d.name}") {
@@ -432,15 +450,220 @@ class HomeScreen(
                         .setMessage("You can add it again from its file later.")
                         .setNegativeButton("Cancel", null)
                         .setPositiveButton("Remove") { _, _ ->
-                            val was = d.id == choice
+                            if (d.id == HwGpu.dxvkChoice(ctx)) HwGpu.restartGames()
                             HwGpu.deleteDxvk(ctx, d.id)
-                            if (was) HwGpu.restartGames()
-                            fillDirect3d()
+                            if (d.id == choice) choice = HwGpu.dxvkChoice(ctx)
+                            dxvkRows(box, choice, pick)
                         }
                         .show()
                 }, LinearLayout.LayoutParams(ctx.dp(48), ctx.dp(48)))
             }, LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP))
         }
+    }
+
+    private fun showPerAppGraphics() {
+        val content = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(ctx.dp(8), ctx.dp(4), ctx.dp(8), ctx.dp(4))
+        }
+        val dialog = MaterialAlertDialogBuilder(ctx).setTitle("Per App")
+            .setView(ScrollView(ctx).apply { addView(content) })
+            .setNegativeButton("Close", null).create()
+        content.addView(Ui.row(ctx, "Desktop environment", "DXVK, Vulkan layers, and shared cache", Ui.chevron(ctx)) {
+            dialog.dismiss()
+            showDesktopGraphics()
+        })
+        content.addView(View(ctx).apply { setBackgroundColor(themeColor(M.attr.colorOutlineVariant)) },
+            LinearLayout.LayoutParams(Ui.MATCH, ctx.dp(1)))
+        val programs = HwGpu.shaderCacheEntries(ctx).filterNot { it.shared }
+        if (programs.isEmpty()) content.addView(Ui.text(ctx, M.attr.textAppearanceBodyMedium,
+            M.attr.colorOnSurfaceVariant, "Programs appear here after they create a shader cache.").apply {
+            setPadding(ctx.dp(20), ctx.dp(16), ctx.dp(20), ctx.dp(16))
+        })
+        programs.forEach { entry ->
+            content.addView(Ui.row(ctx, entry.name, "Shader cache · ${cacheSizeLabel(entry.bytes)}", Ui.chevron(ctx)) {
+                dialog.dismiss()
+                showProgramGraphics(entry)
+            })
+        }
+        dialog.show()
+    }
+
+    /** Puts a file just added into [list]: a layer switched on above the drivers, a driver as the one on. */
+    private fun addImported(list: MutableList<HwGpu.Entry>, id: String) {
+        val fresh = HwGpu.stack(ctx).firstOrNull { it.id == id } ?: return
+        if (list.none { it.id == id }) {
+            if (fresh.isLayer) list.add(list.indexOfFirst { !it.isLayer }.takeIf { it >= 0 } ?: list.size, fresh)
+            else list += fresh
+        }
+        if (fresh.isLayer) list.replaceAll { if (it.id == id) it.copy(on = true) else it }
+        else list.replaceAll { if (it.isLayer) it else it.copy(on = it.id == id) }
+    }
+
+    private fun setEnabledDeep(v: View, on: Boolean) {
+        v.isEnabled = on
+        v.alpha = if (on) 1f else 0.5f
+        if (v is android.view.ViewGroup) for (i in 0 until v.childCount) setEnabledDeep(v.getChildAt(i), on)
+    }
+
+    /** [draft] carries unsaved choices across a trip to the file picker. */
+    private fun showProgramGraphics(entry: HwGpu.ShaderCacheEntry, draft: HwGpu.ProgramGraphics? = null) {
+        val running = AvfLaunch.machine != null
+        val settings = draft ?: HwGpu.programGraphics(ctx, entry.id)
+        val content = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(ctx.dp(8), ctx.dp(8), ctx.dp(8), ctx.dp(8))
+        }
+        content.addView(Ui.text(ctx, M.attr.textAppearanceBodyMedium, M.attr.colorOnSurfaceVariant,
+            if (running) "Shut Windows down before changing per-app graphics settings."
+            else "Choose which settings this program uses. Changes apply when Windows starts."))
+        lateinit var dialog: androidx.appcompat.app.AlertDialog
+        // Same controls as Default, each part behind its own "Use default" switch.
+        val list = (settings.stack ?: HwGpu.stack(ctx)).toMutableList()
+        var useDefaultStack = settings.stack == null
+        val stackBox = stackEditor(list) {}
+        content.addView(Ui.switchRow(ctx, "Use default Vulkan layers and driver",
+            "Off: this program uses its own. Layers run top first; drag to reorder.", useDefaultStack) { on ->
+            useDefaultStack = on
+            setEnabledDeep(stackBox, !on)
+        })
+        content.addView(stackBox)
+        setEnabledDeep(stackBox, !useDefaultStack)
+        var dxvk: String? = null
+        var useDefaultDxvk = true
+        fun current() = HwGpu.ProgramGraphics(
+            if (useDefaultDxvk) null else dxvk ?: HwGpu.dxvkChoice(ctx),
+            if (useDefaultStack) null else list.toList())
+        content.addView(Ui.row(ctx, "Add a layer or driver", "Add a Vulkan layer or driver from a file.", Ui.chevron(ctx)) {
+            val d = current()
+            dialog.dismiss()
+            actions.importDriver { id ->
+                val l = (d.stack ?: HwGpu.stack(ctx)).toMutableList()
+                if (id != null) addImported(l, id)
+                showProgramGraphics(entry, if (id != null) d.copy(stack = l) else d)
+            }
+        })
+        dxvk = settings.dxvk?.takeIf { id -> HwGpu.dxvkList(ctx).any { it.id == id } }
+        useDefaultDxvk = dxvk == null
+        val dxvkBox = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        dxvkRows(dxvkBox, dxvk ?: HwGpu.dxvkChoice(ctx)) { dxvk = it.id }
+        content.addView(Ui.switchRow(ctx, "Use default DXVK", "Default: ${HwGpu.dxvkName(ctx)}.", useDefaultDxvk) { on ->
+            useDefaultDxvk = on
+            setEnabledDeep(dxvkBox, !on)
+        })
+        content.addView(dxvkBox)
+        setEnabledDeep(dxvkBox, !useDefaultDxvk)
+        content.addView(Ui.row(ctx, "Add a DXVK file", "Add a DXVK build for HyperWin.", Ui.chevron(ctx)) {
+            val d = current()
+            dialog.dismiss()
+            actions.importDxvk { id -> showProgramGraphics(entry, if (id != null) d.copy(dxvk = id) else d) }
+        })
+        content.addView(Ui.text(ctx, M.attr.textAppearanceBodyMedium, M.attr.colorOnSurfaceVariant,
+            "Shader cache: ${cacheSizeLabel(entry.bytes)}" + if (running) " · Shut Windows down before deleting it." else "").apply {
+                setPadding(0, ctx.dp(12), 0, ctx.dp(8))
+            })
+        dialog = MaterialAlertDialogBuilder(ctx).setTitle(entry.name)
+            .setView(ScrollView(ctx).apply { addView(content) })
+            .setNegativeButton("Back") { _, _ -> showPerAppGraphics() }
+            .setNeutralButton("Delete cache", null)
+            .setPositiveButton("Save", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).apply {
+                isEnabled = !running
+                setOnClickListener {
+                    val choice = current()
+                    val choices = HwGpu.configuredProgramIds(ctx).filter { it != entry.id }
+                        .map { HwGpu.programGraphics(ctx, it) }.toMutableSet()
+                    if (choice.dxvk != null || choice.stack != null) choices.add(choice)
+                    if (choices.size > HwGpu.MAX_APP_RENDERERS) {
+                        MaterialAlertDialogBuilder(ctx).setTitle("Too many distinct graphics configurations")
+                            .setMessage("Choose settings used by another program or return another program to the defaults.")
+                            .setPositiveButton("OK", null).show()
+                    } else {
+                        HwGpu.setProgramGraphics(ctx, entry.id, choice)
+                        dialog.dismiss()
+                        showPerAppGraphics()
+                    }
+                }
+            }
+            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEUTRAL).apply {
+                isEnabled = !running
+                setOnClickListener {
+                    MaterialAlertDialogBuilder(ctx).setTitle("Delete ${entry.name} cache?")
+                        .setMessage("The program will compile its shaders again when needed.")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Delete") { _, _ ->
+                            if (!HwGpu.deleteShaderCache(ctx, entry.id)) setStatus("Could not delete the shader cache.")
+                            dialog.dismiss()
+                            showPerAppGraphics()
+                        }.show()
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private var desktopDialog: androidx.appcompat.app.AlertDialog? = null
+
+    /** Same controls as Default, for the desktop. [draftStack]/[draftDxvk] survive a trip to the file picker. */
+    fun showDesktopGraphics(draftStack: List<HwGpu.Entry>? = null, draftDxvk: String? = null) {
+        val content = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(ctx.dp(8), ctx.dp(8), ctx.dp(8), ctx.dp(8))
+        }
+        content.addView(Ui.text(ctx, M.attr.textAppearanceBodyMedium, M.attr.colorOnSurfaceVariant,
+            "Changes apply the next time Windows starts. Layers run top first; drag to reorder."))
+        val list = (draftStack ?: HwGpu.desktopStack(ctx)).filter { it.id != "fsr1" }.toMutableList()
+        content.addView(stackEditor(list) {})
+        var dxvk = draftDxvk ?: HwGpu.desktopDxvk(ctx)
+        content.addView(Ui.row(ctx, "Add a layer or driver", "Add a Vulkan layer or driver from a file.", Ui.chevron(ctx)) {
+            val d = list.toList()
+            desktopDialog?.dismiss()
+            actions.importDriver { id ->
+                val l = d.toMutableList()
+                if (id != null) addImported(l, id)
+                showDesktopGraphics(l, dxvk)
+            }
+        })
+        val dxvkBox = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        dxvkRows(dxvkBox, dxvk) { dxvk = it.id }
+        content.addView(dxvkBox)
+        content.addView(Ui.row(ctx, "Add a DXVK file", "Add a DXVK build for HyperWin.", Ui.chevron(ctx)) {
+            val d = list.toList()
+            desktopDialog?.dismiss()
+            actions.importDxvk { id -> showDesktopGraphics(d, id ?: dxvk) }
+        })
+        fun saveSelections() {
+            HwGpu.setDesktopDxvk(ctx, dxvk)
+            HwGpu.setDesktopStack(ctx, list)
+        }
+        val shared = HwGpu.shaderCacheEntries(ctx).firstOrNull { it.shared }
+        val cache = Ui.row(ctx, "Shared shader cache", shared?.let { "${cacheSizeLabel(it.bytes)} · includes programs without a known path" } ?: "Empty")
+        val delete = Ui.button(ctx, "Delete", M.attr.borderlessButtonStyle) {
+            MaterialAlertDialogBuilder(ctx).setTitle("Delete shared shader cache?")
+                .setMessage("Shaders in the shared cache will be compiled again when needed.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Delete") { _, _ ->
+                    if (HwGpu.deleteShaderCache(ctx, "shared")) {
+                        cache.setSummary("Empty")
+                        cache.findViewWithTag<View>("deleteSharedCache")?.isEnabled = false
+                    } else setStatus("Could not delete the shared shader cache.")
+                }.show()
+        }.apply {
+            tag = "deleteSharedCache"
+            isEnabled = shared != null && AvfLaunch.machine == null
+        }
+        cache.addView(delete)
+        content.addView(cache)
+        if (AvfLaunch.machine != null) content.addView(Ui.text(ctx, M.attr.textAppearanceBodySmall,
+            M.attr.colorOnSurfaceVariant, "Shut Windows down before deleting the shared cache."))
+        val scroll = ScrollView(ctx).apply { addView(content) }
+        desktopDialog = MaterialAlertDialogBuilder(ctx).setTitle("Desktop environment")
+            .setView(scroll).setNegativeButton("Cancel", null)
+            .setPositiveButton("Save") { _, _ ->
+                saveSelections()
+                if (AvfLaunch.machine != null) setStatus("Desktop graphics settings will apply the next time Windows starts.")
+            }.show()
     }
 
     /** Compiled shader caches, listed by game and deletable individually when Windows is off. */
@@ -558,6 +781,7 @@ class HomeScreen(
     private fun dragHandle(row: View, box: LinearLayout, list: MutableList<HwGpu.Entry>, done: () -> Unit): View.OnTouchListener {
         var lastY = 0f
         return View.OnTouchListener { handle, ev ->
+            if (!handle.isEnabled) return@OnTouchListener false
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     handle.parent.requestDisallowInterceptTouchEvent(true)

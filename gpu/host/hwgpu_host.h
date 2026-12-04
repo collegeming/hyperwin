@@ -91,8 +91,10 @@ void hwgpu_host_set_cursor_shape(uint32_t slot, uint32_t width, uint32_t height,
 
 /* The desktop and games processes (hwgpu_host.cpp, g_role). */
 typedef int (*hwgpu_handoff_cb)(uint32_t slot, uint32_t generation, const char* exe, const char* conf);
+typedef int (*hwgpu_override_cb)(const char* exe);
 typedef void (*hwgpu_hole_cb)(int on, int32_t left, int32_t top, int32_t right, int32_t bottom);
-void hwgpu_host_set_callbacks(hwgpu_handoff_cb handoff, hwgpu_hole_cb hole);
+void hwgpu_host_set_callbacks(hwgpu_handoff_cb handoff, hwgpu_hole_cb hole, hwgpu_override_cb has_override);
+int hwgpu_host_has_override(const char* exe);
 int hwgpu_host_role(void);  /* 0 the desktop process, 1 the games process */
 /* Desktop process: gives a Direct3D program's channel to the games process. 1 when it took it. */
 int hwgpu_host_handoff(uint32_t slot, uint32_t generation, const char* exe, const char* conf);
@@ -100,6 +102,8 @@ int hwgpu_host_handoff(uint32_t slot, uint32_t generation, const char* exe, cons
 int hwgpu_host_adopt(uint32_t slot, uint32_t generation, const char* exe, const char* conf);
 /* Desktop process: the games process ended; the channels it had are dropped. */
 void hwgpu_host_games_died(void);
+/* Drop only this generation of one handed-off channel. */
+void hwgpu_host_game_died(uint32_t slot, uint32_t generation);
 /* Desktop process: where a windowed game in the games process shows, in screen pixels. */
 void hwgpu_host_set_hole(int on, int32_t left, int32_t top, int32_t right, int32_t bottom);
 /* Desktop process: the app's layer for Windows' pointer, over everything (an ASurfaceControl*), or null. */

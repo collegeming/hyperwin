@@ -6,6 +6,8 @@
 #include <android/surface_control_jni.h>
 #include <link.h>
 
+#include <cstring>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -102,7 +104,7 @@ extern "C" JNIEXPORT void JNICALL Java_dev_hyperwin_app_GpuService_nativeSetD3dL
 namespace {
 JavaVM* g_vm = nullptr;
 jobject g_service = nullptr;
-jmethodID g_handoff = nullptr, g_hole = nullptr;
+jmethodID g_handoff = nullptr, g_hole = nullptr, g_has_override = nullptr;
 
 JNIEnv* attached() {
     JNIEnv* env = nullptr;
@@ -115,15 +117,50 @@ JNIEnv* attached() {
     return g_vm->AttachCurrentThread(&env, nullptr) == JNI_OK ? env : nullptr;
 }
 
+jbyteArray utf8_bytes(JNIEnv* env, const char* text) {
+    const size_t len = text ? strlen(text) : 0;
+    if (len > INT32_MAX) return nullptr;
+    jbyteArray result = env->NewByteArray(jsize(len));
+    if (result && len) env->SetByteArrayRegion(result, 0, jsize(len), reinterpret_cast<const jbyte*>(text));
+    return result;
+}
+
 int on_handoff(uint32_t slot, uint32_t generation, const char* exe, const char* conf) {
     JNIEnv* env = attached();
     if (!env || !g_service) return 0;
-    jstring e = env->NewStringUTF(exe), f = env->NewStringUTF(conf);
+    jbyteArray e = utf8_bytes(env, exe);
+    if (!e || env->ExceptionCheck()) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        if (e) env->DeleteLocalRef(e);
+        return 0;
+    }
+    jbyteArray f = utf8_bytes(env, conf);
+    if (!f || env->ExceptionCheck()) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        env->DeleteLocalRef(e);
+        if (f) env->DeleteLocalRef(f);
+        return 0;
+    }
     jboolean ok = env->CallBooleanMethod(g_service, g_handoff, jint(slot), jint(generation), e, f);
     if (env->ExceptionCheck()) { env->ExceptionClear(); ok = JNI_FALSE; }
     env->DeleteLocalRef(e);
     env->DeleteLocalRef(f);
     return ok ? 1 : 0;
+}
+
+int has_override(const char* exe) {
+    JNIEnv* env = attached();
+    if (!env || !g_service || !g_has_override) return 0;
+    jbyteArray path = utf8_bytes(env, exe);
+    if (!path || env->ExceptionCheck()) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        if (path) env->DeleteLocalRef(path);
+        return 0;
+    }
+    jboolean result = env->CallBooleanMethod(g_service, g_has_override, path);
+    if (env->ExceptionCheck()) { env->ExceptionClear(); result = JNI_FALSE; }
+    env->DeleteLocalRef(path);
+    return result ? 1 : 0;
 }
 
 void on_hole(int on, int32_t l, int32_t t, int32_t r, int32_t b) {
@@ -139,24 +176,31 @@ extern "C" JNIEXPORT void JNICALL Java_dev_hyperwin_app_GpuService_nativeSetCall
     if (g_service) env->DeleteGlobalRef(g_service);
     g_service = env->NewGlobalRef(self);
     jclass k = env->GetObjectClass(self);
-    g_handoff = env->GetMethodID(k, "handoff", "(IILjava/lang/String;Ljava/lang/String;)Z");
+    g_handoff = env->GetMethodID(k, "handoff", "(II[B[B)Z");
     g_hole = env->GetMethodID(k, "hole", "(ZIIII)V");
-    hwgpu_host_set_callbacks(on_handoff, on_hole);
+    g_has_override = env->GetMethodID(k, "hasProgramOverride", "([B)Z");
+    hwgpu_host_set_callbacks(on_handoff, on_hole, has_override);
 }
 
 extern "C" JNIEXPORT jboolean JNICALL Java_dev_hyperwin_app_GpuService_nativeAdopt(JNIEnv* env, jobject, jint slot,
-                                                                                  jint generation, jstring exe,
-                                                                                  jstring conf) {
-    const char* e = env->GetStringUTFChars(exe, nullptr);
-    const char* f = env->GetStringUTFChars(conf, nullptr);
-    int ok = hwgpu_host_adopt(uint32_t(slot), uint32_t(generation), e, f);
-    env->ReleaseStringUTFChars(exe, e);
-    env->ReleaseStringUTFChars(conf, f);
-    return ok ? JNI_TRUE : JNI_FALSE;
+                                                                                  jint generation, jbyteArray exe,
+                                                                                  jbyteArray conf) {
+    if (!exe || !conf) return JNI_FALSE;
+    const jsize en = env->GetArrayLength(exe), fn = env->GetArrayLength(conf);
+    std::string e(size_t(en), '\0'), f(size_t(fn), '\0');
+    if (en) env->GetByteArrayRegion(exe, 0, en, reinterpret_cast<jbyte*>(&e[0]));
+    if (env->ExceptionCheck()) return JNI_FALSE;
+    if (fn) env->GetByteArrayRegion(conf, 0, fn, reinterpret_cast<jbyte*>(&f[0]));
+    if (env->ExceptionCheck()) return JNI_FALSE;
+    return hwgpu_host_adopt(uint32_t(slot), uint32_t(generation), e.c_str(), f.c_str()) ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT void JNICALL Java_dev_hyperwin_app_GpuService_nativeGamesDied(JNIEnv*, jobject) {
     hwgpu_host_games_died();
+}
+
+extern "C" JNIEXPORT void JNICALL Java_dev_hyperwin_app_GpuService_nativeGameDied(JNIEnv*, jobject, jint slot, jint generation) {
+    hwgpu_host_game_died(uint32_t(slot), uint32_t(generation));
 }
 
 extern "C" JNIEXPORT void JNICALL Java_dev_hyperwin_app_GpuService_nativeSetHole(JNIEnv*, jobject, jboolean on, jint l,

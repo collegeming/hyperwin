@@ -148,13 +148,21 @@ object HwGpu {
     /** The stack, top first: saved order, then anything new (an added file, a new built-in). */
     fun stack(ctx: Context): List<Entry> {
         val p = prefs(ctx)
-        val saved = p.getString(STACK, null)?.lines()?.filter { it.length > 2 }?.map { Entry(it.substring(2), it[0] == '1') }
+        val saved = parseStack(p.getString(STACK, null))
             ?: when (val old = p.getString(OLD_DRIVER, null)) {  // the single-choice setting this replaced
                 null -> listOf(Entry("vortek", true))
                 "vortek", "bcn" -> listOf(Entry(old, true))
                 "" -> listOf(Entry(PHONE, true))
                 else -> listOf(Entry(old, true))
             }
+        return normalizeStack(ctx, saved)
+    }
+
+    private fun parseStack(text: String?) = text?.lines()?.filter { it.length > 2 }?.map { Entry(it.substring(2), it[0] == '1') }
+    private fun stackText(list: List<Entry>) = list.joinToString("\n") { (if (it.on) "1|" else "0|") + it.id }
+
+    /** Drops entries whose files are gone, appends new ones switched off, and keeps exactly one driver on. */
+    private fun normalizeStack(ctx: Context, saved: List<Entry>): List<Entry> {
         // MaliVK is an optional native wrapper supplied by the local MaliVK build. Do not show or
         // activate it when the APK does not actually contain the library it would dlopen.
         val imported = layers(ctx).map { it.library }.toSet()
@@ -174,22 +182,108 @@ object HwGpu {
     }
 
     fun saveStack(ctx: Context, list: List<Entry>) {
-        prefs(ctx).edit().putString(STACK, list.joinToString("\n") { (if (it.on) "1|" else "0|") + it.id }).apply()
+        prefs(ctx).edit().putString(STACK, stackText(list)).apply()
         writeFsrLive(ctx)
+    }
+
+    /** Desktop settings are independent of the game renderer and apply at the next Windows start. */
+    fun desktopDxvk(ctx: Context): String = prefs(ctx).getString("desktopDxvk", DXVK_SHIPPED)
+        ?.takeIf { id -> dxvkList(ctx).any { it.id == id } } ?: DXVK_SHIPPED
+
+    fun setDesktopDxvk(ctx: Context, id: String) {
+        prefs(ctx).edit().putString("desktopDxvk", id).apply()
+    }
+
+    /** The desktop's own stack, layers and driver, like the games' one. FSR is for games only. */
+    fun desktopStack(ctx: Context): List<Entry> {
+        val p = prefs(ctx)
+        val saved = parseStack(p.getString("desktopStack", null))
+            // Older saves kept only a set of layers over the phone's driver.
+            ?: p.getStringSet("desktopLayers", emptySet())!!.let { on ->
+                stack(ctx).map { it.copy(on = if (it.isLayer) it.id in on else it.id == PHONE) }
+            }
+        return normalizeStack(ctx, saved).filter { it.id != "fsr1" }
+    }
+
+    fun setDesktopStack(ctx: Context, list: List<Entry>) {
+        prefs(ctx).edit().remove("desktopLayers").putString("desktopStack", stackText(list)).apply()
+    }
+
+    /** Overrides use the shader-cache identity (SHA-256 of the normalized Windows path).
+     * Null values inherit defaults. [stack] is a whole ordered stack, layers and driver, like the default one. */
+    data class ProgramGraphics(val dxvk: String?, val stack: List<Entry>?)
+
+    private fun programGraphicsKey(id: String): String {
+        require(id.matches(Regex("[0-9a-f]{64}"))) { "Invalid program identity" }
+        return "programGraphics.$id"
+    }
+
+    /** Match wrap.cpp's shader-cache identity: lowercase ASCII bytes only. */
+    fun programIdForPath(path: String): String? {
+        if (path.isEmpty() || path.any { it.code < 0x20 || it.code == 0x7f }) return null
+        val normalized = buildString(path.length) {
+            path.forEach { append(if (it in 'A'..'Z') (it.code + 32).toChar() else it) }
+        }.toByteArray(Charsets.UTF_8)
+        if (normalized.size > 4096) return null
+        return java.security.MessageDigest.getInstance("SHA-256").digest(normalized)
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    }
+
+    /** All explicitly configured programs, including those whose cache was deleted. */
+    fun configuredProgramIds(ctx: Context): Set<String> = prefs(ctx).all.keys.mapNotNull { key ->
+        val match = Regex("^programGraphics\\.([0-9a-f]{64})\\.(?:dxvk|layers|stack)$").matchEntire(key)
+        match?.groupValues?.get(1)
+    }.toSet()
+
+    fun programGraphics(ctx: Context, id: String): ProgramGraphics {
+        val key = programGraphicsKey(id)
+        val p = prefs(ctx)
+        val stack = parseStack(p.getString("$key.stack", null))
+            // Older saves kept only a set of layers: carry it over onto the default order and driver.
+            ?: p.getStringSet("$key.layers", null)?.let { on -> stack(ctx).map { if (it.isLayer) it.copy(on = it.id in on) else it } }
+        return ProgramGraphics(p.getString("$key.dxvk", null), stack?.let { normalizeStack(ctx, it) })
+    }
+
+    fun setProgramGraphics(ctx: Context, id: String, value: ProgramGraphics) {
+        val key = programGraphicsKey(id)
+        val edit = prefs(ctx).edit().remove("$key.layers")
+        if (value.dxvk == null) edit.remove("$key.dxvk") else edit.putString("$key.dxvk", value.dxvk)
+        if (value.stack == null) edit.remove("$key.stack") else edit.putString("$key.stack", stackText(value.stack))
+        edit.apply()
+        writeFsrLive(ctx)
+    }
+
+    /** Missing imported files fall back to the current default instead of loading a stale path. */
+    fun effectiveProgramGraphics(ctx: Context, id: String): ProgramGraphics {
+        val selected = programGraphics(ctx, id)
+        val dxvk = selected.dxvk?.takeIf { choice -> dxvkList(ctx).any { it.id == choice } } ?: dxvkChoice(ctx)
+        return ProgramGraphics(dxvk, selected.stack ?: stack(ctx))
     }
 
     /** The app's own FSR only works where a frame is shown, so games need no restart when it changes. */
     fun isLiveFsr(ctx: Context, entry: Entry) = entry.id == "fsr1" && layerFor(ctx, entry) == null
 
-    private fun fsrLiveFile(ctx: Context) = File(ctx.filesDir, "fsr.live")
+    private fun fsrLiveFile(ctx: Context, programId: String? = null) =
+        File(ctx.filesDir, if (programId == null) "fsr.live" else "fsr.$programId.live")
 
-    /** "off" or the sharpness, read by the games renderer while it runs (gpu/host/fsr_show). */
+    /** Each independently configured renderer reads its own FSR enable state. */
     fun writeFsrLive(ctx: Context) {
         val entry = stack(ctx).firstOrNull { it.id == "fsr1" } ?: return
-        val value = if (!entry.on) "off" else LayerSettings.environment(ctx, entry)["VK_HYPERWIN_FSR1_SHARPNESS"] ?: "1.0"
-        val next = File(ctx.filesDir, "fsr.live.tmp")
-        runCatching { next.writeText(value); check(next.renameTo(fsrLiveFile(ctx))) }
-            .onFailure { Log.w(TAG, "could not write the FSR setting", it) }
+        val sharpness = LayerSettings.environment(ctx, entry)["VK_HYPERWIN_FSR1_SHARPNESS"] ?: "1.0"
+        val programs: List<String?> = listOf(null) + configuredProgramIds(ctx).sorted()
+        programs.forEach { id ->
+            val enabled = if (id == null) entry.on else effectiveProgramGraphics(ctx, id).stack!!.any { it.id == "fsr1" && it.on }
+            val dest = fsrLiveFile(ctx, id)
+            val tmp = File(ctx.filesDir, ".${dest.name}.${android.os.Process.myPid()}.${Thread.currentThread().id}.tmp")
+            try {
+                tmp.writeText(if (enabled) sharpness else "off")
+                check(tmp.renameTo(dest))
+            } catch (e: Exception) {
+                Log.w(TAG, "could not write the FSR setting", e)
+            } finally {
+                tmp.delete()
+            }
+        }
     }
 
     /** Switches [id] on as the driver; the other drivers go off. */
@@ -426,7 +520,7 @@ object HwGpu {
 
     fun setFastCores(ctx: Context, on: Boolean) {
         prefs(ctx).edit().putBoolean(FAST_CORES, on).apply()
-        games.send(GpuService.SET_PIN, Bundle().apply { putBoolean("pin", on) })
+        gameRenderers.forEach { it.send(GpuService.SET_PIN, Bundle().apply { putBoolean("pin", on) }) }
     }
 
     const val FAST_SUBMIT_CORE = "fastSubmitCore"
@@ -513,20 +607,96 @@ object HwGpu {
      * every other Direct3D program to the games one, so a game that crashes its process leaves the
      * desktop drawing. Each is told the other's messenger and talks to it straight.
      */
-    private class Renderer(val cls: Class<out GpuService>, val games: Boolean) {
+    private class Renderer(val cls: Class<out GpuService>, val games: Boolean,
+                           val programId: String? = null, val rendererId: Int = 0) {
+        private var ownedD3d: SurfaceControl? = null
+        private var ownedOver: SurfaceControl? = null
+        private var ownedUnder: SurfaceControl? = null
+        private var ownedOverParent: SurfaceControl? = null
+        private var ownedUnderParent: SurfaceControl? = null
         var service: Messenger? = null
         var bound = false
+        var ready = false
+        private var connectionGeneration = 0
+        private val readyReply = Messenger(Handler(Looper.getMainLooper()) { msg ->
+            if (msg.what == GpuService.START_RESULT && bound && service != null &&
+                msg.data.getInt("generation") == connectionGeneration) {
+                ready = msg.data.getBoolean("ok")
+                if (!games) running = ready
+                if (!ready) Log.e(TAG, "renderer $rendererId failed to initialize")
+                introduce()
+                if (!games && ready) gameRenderers.forEach { it.send(GpuService.LAYER, it.layerBundle()) }
+            }
+            true
+        })
 
-        fun send(what: Int, data: Bundle? = null) {
+        fun send(what: Int, data: Bundle? = null, replyTo: Messenger? = null) {
             val m = service ?: return
-            runCatching { m.send(Message.obtain(null, what).apply { data?.let { this.data = it } }) }
+            runCatching { m.send(Message.obtain(null, what).apply {
+                data?.let { this.data = it }
+                this.replyTo = replyTo
+            }) }
         }
+
+        private fun prepareAppLayers() {
+            if (programId == null) return
+            val over = gameOver
+            val under = gameUnder
+            if (ownedOverParent !== over || ownedUnderParent !== under) {
+                releaseLayer()
+                if (over != null && over.isValid && under != null && under.isValid) {
+                    ownedOver = SurfaceControl.Builder().setName("hyperwin-app-$rendererId-over")
+                        .setParent(over).setHidden(false).build()
+                    ownedUnder = SurfaceControl.Builder().setName("hyperwin-app-$rendererId-under")
+                        .setParent(under).setHidden(false).build()
+                    ownedD3d = SurfaceControl.Builder().setName("hyperwin-app-$rendererId-d3d")
+                        .setParent(ownedOver).setBufferSize(layerWidth.coerceAtLeast(1), layerHeight.coerceAtLeast(1))
+                        .setOpaque(true).setHidden(true).build()
+                    ownedOverParent = over
+                    ownedUnderParent = under
+                    SurfaceControl.Transaction().apply {
+                        ownedOver?.let { setLayer(it, rendererId); setVisibility(it, true) }
+                        ownedUnder?.let { setLayer(it, rendererId); setVisibility(it, true) }
+                        ownedD3d?.let { setLayer(it, 0) }
+                    }.apply()
+                }
+            }
+            SurfaceControl.Transaction().apply {
+                ownedOver?.let { setVisibility(it, true) }
+                ownedUnder?.let { setVisibility(it, true) }
+                ownedD3d?.let {
+                    if (layerWidth > 0 && layerHeight > 0) setBufferSize(it, layerWidth, layerHeight)
+                }
+            }.apply()
+        }
+
+        fun hideOwnedLayers() {
+            SurfaceControl.Transaction().apply {
+                ownedOver?.let { setVisibility(it, false) }
+                ownedUnder?.let { setVisibility(it, false) }
+                ownedD3d?.let { setVisibility(it, false) }
+            }.apply()
+        }
+
+        fun releaseLayer() {
+            listOfNotNull(ownedD3d, ownedOver, ownedUnder).forEach {
+                runCatching { SurfaceControl.Transaction().reparent(it, null).apply(); it.release() }
+            }
+            ownedD3d = null
+            ownedOver = null
+            ownedUnder = null
+            ownedOverParent = null
+            ownedUnderParent = null
+        }
+
+        fun resizeLayer() { prepareAppLayers() }
 
         fun layerBundle() = Bundle().apply {
             if (games) {
-                putParcelable("layer", gameOver)
-                putParcelable("underLayer", gameUnder)
-                putParcelable("d3dLayer", d3dLayer)
+                prepareAppLayers()
+                putParcelable("layer", if (programId == null) gameOver else ownedOver)
+                putParcelable("underLayer", if (programId == null) gameUnder else ownedUnder)
+                putParcelable("d3dLayer", if (programId == null) d3dLayer else ownedD3d)
             } else {
                 putParcelable("layer", layer)
                 putParcelable("pointerLayer", pointer)
@@ -542,6 +712,8 @@ object HwGpu {
                 val w = window ?: return
                 val c = ctx ?: return
                 service = Messenger(binder)
+                connectionGeneration++
+                ready = false
                 if (!games) {
                     val staleFlag = w.withBuffer { WindowBridge.nativeScanoutVisible(it) } == true
                     w.withBuffer { WindowBridge.nativeClearScanoutVisible(it) }
@@ -553,15 +725,23 @@ object HwGpu {
                     putParcelable("heap", w.heap)
                     putInt("width", width)
                     putInt("height", height)
-                    putBundle("env", env(c, games).apply { if (games) putString("HWGPU_ROLE", "games") })
+                    if (!games) putStringArrayList("configuredPrograms", ArrayList(configuredRoutes))
+                    putBundle("env", env(c, games, programId).apply {
+                        if (games) {
+                            putString("HWGPU_ROLE", "games")
+                            putString("HWGPU_RENDERER_ID", rendererId.toString())
+                            putString("HWGPU_HEAP_INDEX", rendererId.toString())
+                            putString("HWGPU_HEAP_COUNT", gameHeapPartitions.toString())
+                        }
+                    })
                     putBoolean("windowsLocked", windowsLocked)
                     putBoolean("vsync", vsync(c))
                     putBoolean("pin", games && fastCores(c))
                     putBoolean("submitPin", fastSubmitCore(c))
                     putInt("hud", hudMode)
-                })
+                    putInt("startupGeneration", connectionGeneration)
+                }, readyReply)
                 introduce()
-                if (!games) running = true
                 Log.i(TAG, "${if (games) "games" else "desktop"} renderer process connected: ${if (games) describe(c) else "Phone default (no add-ons)"}")
             }
 
@@ -570,10 +750,12 @@ object HwGpu {
                 // delay, so bind afresh at once; Windows programs waiting on the GPU then get errors
                 // instead of hanging.
                 service = null
+                ready = false
                 if (games) {
-                    // The desktop drops the channels it had handed over, and keeps drawing.
-                    resetGamesState()
-                    Log.w(TAG, "games renderer process ended, starting another")
+                    desktop.send(GpuService.GAMES_DIED, Bundle().apply { putInt("rendererId", rendererId) })
+                    if (programId == null) hideDefaultGameLayer() else releaseLayer()
+                    introduce()
+                    Log.w(TAG, "games renderer $rendererId ended, starting another")
                 } else {
                     running = false
                     // Its last frame would stay up over the desktop; the next renderer shows the layer
@@ -599,6 +781,7 @@ object HwGpu {
         fun unbind() {
             if (!bound) return
             bound = false
+            ready = false
             service = null
             runCatching { ctx?.unbindService(connection) }
         }
@@ -606,12 +789,37 @@ object HwGpu {
 
     private val desktop = Renderer(GpuService::class.java, false)
     private val games = Renderer(GameGpuService::class.java, true)
-    private val renderers = listOf(desktop, games)
+    const val MAX_APP_RENDERERS = 20
+    private val appRenderers = linkedMapOf<String, Renderer>()
+    private var configuredRoutes: Set<String> = emptySet()
+    private var gameHeapPartitions = 1
+    private val renderers get() = listOf(desktop, games) + appRenderers.values.distinct()
+    private val gameRenderers get() = listOf(games) + appRenderers.values.distinct()
+    private val appRendererClasses: List<Class<out GpuService>> = listOf(
+        AppGpuService1::class.java,         AppGpuService2::class.java,         AppGpuService3::class.java,         AppGpuService4::class.java,
+        AppGpuService5::class.java,         AppGpuService6::class.java,         AppGpuService7::class.java,         AppGpuService8::class.java,
+        AppGpuService9::class.java,         AppGpuService10::class.java,         AppGpuService11::class.java,         AppGpuService12::class.java,
+        AppGpuService13::class.java,         AppGpuService14::class.java,         AppGpuService15::class.java,         AppGpuService16::class.java,
+        AppGpuService17::class.java,         AppGpuService18::class.java,         AppGpuService19::class.java,         AppGpuService20::class.java,
+    )
 
-    /** Tells each renderer where the other one is, or that it is gone. */
+    /** Publish the default peer and each configured program's renderer. */
     private fun introduce() {
-        desktop.send(GpuService.PEER, Bundle().apply { putParcelable("peer", games.service) })
-        games.send(GpuService.PEER, Bundle().apply { putParcelable("peer", desktop.service) })
+        desktop.send(GpuService.PEER, Bundle().apply {
+            putParcelable("peer", games.service.takeIf { games.ready })
+            putBundle("routes", Bundle().apply {
+                configuredRoutes.forEach { id ->
+                    val renderer = appRenderers[id]
+                    putBundle(id, Bundle().apply {
+                        putInt("rendererId", renderer?.rendererId ?: -1)
+                        putParcelable("peer", renderer?.service.takeIf { renderer?.ready == true })
+                    })
+                }
+            })
+        })
+        gameRenderers.forEach { renderer ->
+            renderer.send(GpuService.PEER, Bundle().apply { putParcelable("peer", desktop.service) })
+        }
     }
 
     /** The layers scanout and HwD3D frames go on and the size they cover, or nulls when the view
@@ -631,7 +839,10 @@ object HwGpu {
             Log.i(TAG, "layer ${if (sc != null) "set (${width}x${height})" else "cleared"} (renderers connected=${renderers.count { it.service != null }})")
         }
         updateDebugGameTint()
-        for (r in renderers) r.send(if (sameLayer) GpuService.LAYER_SIZE else GpuService.LAYER, r.layerBundle())
+        for (r in renderers) {
+            if (sameLayer) r.resizeLayer()
+            r.send(if (sameLayer) GpuService.LAYER_SIZE else GpuService.LAYER, r.layerBundle())
+        }
     }
 
     /** Clears the global layer only if it is still [expected] (a dying display must not clobber a newer one). */
@@ -649,7 +860,7 @@ object HwGpu {
         gameUnder = under
         gameOver = over
         updateDebugGameTint()
-        games.send(GpuService.LAYER, games.layerBundle())
+        gameRenderers.forEach { it.send(GpuService.LAYER, it.layerBundle()) }
     }
 
     private fun resetGamesState() {
@@ -659,8 +870,13 @@ object HwGpu {
         onRecreateGameContainers?.invoke()
     }
 
-    private fun hideGameLayers() {
+    private fun hideDefaultGameLayer() {
         d3dLayer?.let { sc -> runCatching { SurfaceControl.Transaction().setVisibility(sc, false).apply() } }
+    }
+
+    private fun hideGameLayers() {
+        hideDefaultGameLayer()
+        appRenderers.values.distinct().forEach { it.hideOwnedLayers() }
     }
 
     /** Takes the GPU's frame off the screen, for when nobody will replace it (renderer or VM gone). */
@@ -676,23 +892,40 @@ object HwGpu {
         this.window = window
         this.width = width
         this.height = height
+        appRenderers.clear()
+        val ids = configuredProgramIds(context).sorted()
+        configuredRoutes = ids.toSet()
+        // Group only identical overrides, rather than their current effective
+        // values: if a default changes, inheriting programs must stay separate
+        // from programs that explicitly chose the same value.
+        val groups = ids.groupBy { programGraphics(context, it) }.values.toList()
+        if (groups.size > appRendererClasses.size) {
+            Log.e(TAG, "Too many distinct per-app graphics configurations: ${groups.size}; maximum ${appRendererClasses.size}")
+        }
+        groups.take(appRendererClasses.size).forEachIndexed { index, group ->
+            val renderer = Renderer(appRendererClasses[index], true, group.first(), index + 1)
+            group.forEach { id -> appRenderers[id] = renderer }
+        }
+        gameHeapPartitions = appRenderers.values.distinct().size + 1
         desktop.bind()
-        games.bind()
+        gameRenderers.forEach { it.bind() }
     }
 
     fun stop() {
         hideLayer()
         window = null
-        for (r in renderers) r.unbind()
+        for (r in renderers) { r.unbind(); r.releaseLayer() }
+        appRenderers.clear()
+        configuredRoutes = emptySet()
         running = false
     }
 
     /** Game driver/DXVK settings are per-game; keep DWM's renderer and last valid desktop frame alive. */
     fun restartGames() {
         if (window == null) return
-        games.unbind()
+        gameRenderers.forEach { it.unbind() }
         resetGamesState()
-        games.bind()
+        gameRenderers.forEach { it.bind() }
     }
 
     // ---- layers added from files: Vulkan wrappers (gpu/host/icd/wrap.cpp's chain), such as another MaliVK ----
@@ -821,7 +1054,7 @@ object HwGpu {
      * is its role: the app's own library name (libvulkan_malivk.so, ...) takes that one's place; another name adds a
      * layer of its own. Returns its stack id, or one line saying why not.
      */
-    fun importLayer(ctx: Context, uri: Uri): Pair<String?, String?> {
+    fun importLayer(ctx: Context, uri: Uri, activate: Boolean = true): Pair<String?, String?> {
         val shown = displayName(ctx, uri)
         val bytes = ctx.contentResolver.openInputStream(uri)?.use { readLimited(it) } ?: return null to "That file could not be read."
         var library = File(shown).name
@@ -886,7 +1119,7 @@ object HwGpu {
         dest.deleteRecursively()
         if (!tmp.renameTo(dest)) return null to "The layer could not be stored."
         val id = LAYER_LIBS.entries.firstOrNull { it.value == library }?.key ?: (ADDED + library)
-        saveStack(ctx, stack(ctx).map { if (it.id == id) it.copy(on = true) else it })
+        if (activate) saveStack(ctx, stack(ctx).map { if (it.id == id) it.copy(on = true) else it })
         return id to null
     }
 
@@ -1009,8 +1242,9 @@ object HwGpu {
     }
 
     /** Vulkan wrapper and driver environment used by the direct HwD3D channel. */
-    private fun env(ctx: Context, games: Boolean): Bundle {
-        val on = if (games) stack(ctx).filter { it.on } else emptyList()
+    private fun env(ctx: Context, games: Boolean, programId: String? = null): Bundle {
+        val stack = (if (games && programId != null) effectiveProgramGraphics(ctx, programId).stack else null) ?: stack(ctx)
+        val on = (if (games) stack else desktopStack(ctx)).filter { it.on }
         val layers = on.filter { it.isLayer }.map { it.library!! }.toMutableList()
         // Triggered Vulkan capture: when debug.hwgpu.vkcap names a game (e.g. "borderlands"),
         // insert libvulkan_vkcap.so at the top of the chain (right below DXVK, above MaliVK).
@@ -1019,14 +1253,15 @@ object HwGpu {
                 .invoke(null, "debug.hwgpu.vkcap", "") as String
         }.getOrDefault("") else ""
         if (vkcap.isNotEmpty()) layers.add(0, "libvulkan_vkcap.so")
-        val driver = if (games) on.first { !it.isLayer }.id.let { if (it == PHONE) null else File(driverDir(ctx), it) } else null
+        val driver = on.first { !it.isLayer }.id.let { if (it == PHONE) null else File(driverDir(ctx), it) }
         return Bundle().apply {
+            if (!games && (layers.isNotEmpty() || driver != null)) putString("HWGPU_DESKTOP_LAYERS", "1")
             // The Vulkan wrapper opens the next one in the chain
             // in HWGPU_VK_CHAIN, and the last opens HWGPU_VK_DRIVER, or the phone's libvulkan.so.
             // With no layers the plain wrapper still goes in, for the shader cache it keeps.
             // Each wrapper finds the next by its own file name, so a name is in the chain once, and never under the
             // driver's name (it would open itself). A layer added from a file takes the place of the app's own.
-            val added = if (games) layers(ctx).associateBy { it.library } else emptyMap()
+            val added = layers(ctx).associateBy { it.library }
             // Standard layers are not links of the chain: the bottom wrapper loads them from their manifests.
             val standard = layers.mapNotNull { added[it]?.takeIf { l -> l.standard }?.manifestFile?.absolutePath }
             if (standard.isNotEmpty()) putString("HWGPU_VK_APP_LAYERS", standard.joinToString(":"))
@@ -1054,18 +1289,18 @@ object HwGpu {
                 }.getOrDefault("")
                 if (openGlIcd.isNotEmpty()) putString("HWGPU_OPENGL_ICD", openGlIcd)
                 writeFsrLive(ctx)
-                putString("HWGPU_FSR_LIVE", fsrLiveFile(ctx).absolutePath)
+                putString("HWGPU_FSR_LIVE", fsrLiveFile(ctx, programId).absolutePath)
             }
             // The DXVK HwD3D draws Direct3D with: the shipped one is found by name, an added one by folder.
-            val dxvk = dxvkChoice(ctx)
-            if (games && dxvk != DXVK_SHIPPED) putString("HWD3D_DXVK_DIR", File(dxvkDir(ctx), dxvk).absolutePath)
+            val dxvk = if (games) programId?.let { effectiveProgramGraphics(ctx, it).dxvk } ?: dxvkChoice(ctx) else desktopDxvk(ctx)
+            if (dxvk != DXVK_SHIPPED) putString(if (games) "HWD3D_DXVK_DIR" else "HWD3D_DESKTOP_DXVK_DIR", File(dxvkDir(ctx), dxvk).absolutePath)
             // Compiled shaders, kept between runs by the bottom wrapper (shader-cache/README.md).
             putString("HWGPU_VK_CACHE_DIR", shaderCacheDir(ctx).absolutePath)
             putString("HWGPU_GAME_INFO_DIR", File(ctx.filesDir, "games").absolutePath)
             // Touched while Windows' screen reaches the scanout layer; DisplayWatchdog reads its time.
             putString("HWGPU_SCREEN_FLAG", DisplayWatchdog.flagFile(ctx).absolutePath)
             if (driver != null) putString("HWGPU_VK_DRIVER", driver.absolutePath)
-            if (games) on.filter { it.isLayer }.forEach { entry ->
+            on.filter { it.isLayer }.forEach { entry ->
                 LayerSettings.environment(ctx, entry).forEach { (name, value) -> putString(name, value) }
             }
             // adb shell setprop log.tag.hwgpu DEBUG: the server logs every guest request.
@@ -1093,6 +1328,7 @@ open class GpuService : Service() {
         const val SET_HUD = 13      // games: native DXVK HUD on/off (HwGpu.setHud)
         const val SET_SUBMIT_PIN = 14 // games: experimental DXVK submit-thread pin
         const val SESSION_LOCK = 15
+        const val START_RESULT = 16
         private const val TAG = "HwGpu"
         /** Legacy stream-renderer flags retained in the JNI ABI. */
         private const val USE_SURFACELESS = 1 shl 3
@@ -1107,6 +1343,12 @@ open class GpuService : Service() {
     private var started = false
     private val peerLock = Object()
     @Volatile private var peer: Messenger? = null
+    private data class PeerRoute(val rendererId: Int, val messenger: Messenger?)
+    private data class SlotOwner(val generation: Int, val rendererId: Int)
+    private var routes = emptyMap<String, PeerRoute>()
+    private var configuredPrograms = emptySet<String>()
+    private val slotOwners = mutableMapOf<Int, SlotOwner>()
+    private var holeOwner: Int? = null
 
     private fun logVulkanMappings(stage: String) {
         if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) return
@@ -1132,7 +1374,17 @@ open class GpuService : Service() {
 
     private val messenger = Messenger(Handler(Looper.getMainLooper()) { msg ->
         when (msg.what) {
-            START -> if (!started) start(msg.data)
+            START -> {
+                if (!started) start(msg.data)
+                msg.replyTo?.let { target ->
+                    runCatching { target.send(Message.obtain(null, START_RESULT).apply {
+                        data = Bundle().apply {
+                            putBoolean("ok", started)
+                            putInt("generation", msg.data.getInt("startupGeneration"))
+                        }
+                    }) }
+                }
+            }
             LAYER -> if (started) setLayer(msg.data)
             LAYER_SIZE -> if (started) nativeSetLayerSize(msg.data.getInt("layerWidth"), msg.data.getInt("layerHeight"))
             SET_VSYNC -> if (started) nativeSetVsync(msg.data.getBoolean("vsync", true))
@@ -1145,16 +1397,48 @@ open class GpuService : Service() {
             DUMP_VK_MAPS -> if (started) logVulkanMappings("debug-request")
             PEER -> synchronized(peerLock) {
                 peer = msg.data.getParcelable("peer", Messenger::class.java)
+                msg.data.getBundle("routes")?.let { bundle ->
+                    routes = bundle.keySet().associateWith { id ->
+                        val route = bundle.getBundle(id)
+                        PeerRoute(route?.getInt("rendererId", -1) ?: -1,
+                            route?.getParcelable("peer", Messenger::class.java))
+                    }
+                }
                 peerLock.notifyAll()
             }
             ADOPT -> if (started) msg.data.let { d ->
-                if (!nativeAdopt(d.getInt("slot"), d.getInt("generation"), d.getString("exe") ?: "", d.getString("conf") ?: ""))
+                if (!nativeAdopt(d.getInt("slot"), d.getInt("generation"),
+                        (d.getString("exe") ?: "").toByteArray(Charsets.UTF_8),
+                        (d.getString("conf") ?: "").toByteArray(Charsets.UTF_8)))
                     Log.e(TAG, "could not take channel ${d.getInt("slot")}")
             }
             SET_HOLE -> if (started) msg.data.let { d ->
-                nativeSetHole(d.getBoolean("on"), d.getInt("l"), d.getInt("t"), d.getInt("r"), d.getInt("b"))
+                val owner = d.getInt("rendererId", 0)
+                val on = d.getBoolean("on")
+                if (on || holeOwner == owner) {
+                    holeOwner = if (on) owner else null
+                    nativeSetHole(on, d.getInt("l"), d.getInt("t"), d.getInt("r"), d.getInt("b"))
+                }
             }
-            GAMES_DIED -> if (started) nativeGamesDied()
+            GAMES_DIED -> if (started) {
+                val rendererId = msg.data.getInt("rendererId", -1)
+                if (rendererId < 0) {
+                    synchronized(peerLock) { slotOwners.clear() }
+                    holeOwner = null
+                    nativeGamesDied()
+                } else {
+                    val lost = synchronized(peerLock) {
+                        val matches = slotOwners.filterValues { it.rendererId == rendererId }
+                        matches.keys.forEach { slotOwners.remove(it) }
+                        matches
+                    }
+                    lost.forEach { (slot, owner) -> nativeGameDied(slot, owner.generation) }
+                    if (holeOwner == rendererId) {
+                        holeOwner = null
+                        nativeSetHole(false, 0, 0, 0, 0)
+                    }
+                }
+            }
         }
         true
     })
@@ -1162,6 +1446,9 @@ open class GpuService : Service() {
     private fun start(data: Bundle) {
         val shm = data.getParcelable("window", SharedMemory::class.java) ?: return
         val env = data.getBundle("env")
+        synchronized(peerLock) {
+            configuredPrograms = data.getStringArrayList("configuredPrograms")?.toSet() ?: emptySet()
+        }
         env?.let { values -> values.keySet().forEach { android.system.Os.setenv(it, values.getString(it), true) } }
         if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
             val keys = listOf("ANDROID_EMU_VK_LOADER_PATH", "HWGPU_VK_CHAIN", "HWGPU_VK_DRIVER", "HWGPU_VK_STRICT", "HWD3D_DXVK_DIR")
@@ -1179,13 +1466,15 @@ open class GpuService : Service() {
         heapMemory = heap
         val heapMap = heap?.let { runCatching { it.mapReadWrite() }.onFailure { e -> Log.e(TAG, "GPU heap not mapped", e) }.getOrNull() }
         mappedHeap = heapMap
+        // Install callbacks before nativeStart launches channel threads; a
+        // program may request a handoff immediately after the VM starts.
+        nativeSetCallbacks()
         val rc = nativeStart(map, heapMap, USE_VK or USE_SURFACELESS, data.getInt("width"), data.getInt("height"))
         if (rc != 0) {
             Log.e(TAG, "nativeStart failed ($rc)")
             return
         }
         logVulkanMappings("after-nativeStart")
-        nativeSetCallbacks()
         started = true
         nativeSetSessionLocked(data.getBoolean("windowsLocked", true))
         nativeSetVsync(data.getBoolean("vsync", true))
@@ -1220,25 +1509,35 @@ open class GpuService : Service() {
 
     override fun onBind(intent: Intent): IBinder = messenger.binder
 
+    /** Called by the native desktop renderer before deciding where a system program runs. */
+    @Suppress("unused")
+    private fun hasProgramOverride(exe: ByteArray): Boolean {
+        val id = HwGpu.programIdForPath(exe.toString(Charsets.UTF_8)) ?: return false
+        return synchronized(peerLock) { id in configuredPrograms }
+    }
+
     /** Desktop, from a channel thread: gives a Direct3D program's channel to the games renderer. */
     @Suppress("unused")  // called from hwgpu_jni.cpp
-    private fun handoff(slot: Int, generation: Int, exe: String, conf: String): Boolean {
+    private fun handoff(slot: Int, generation: Int, exeBytes: ByteArray, confBytes: ByteArray): Boolean {
         val deadline = SystemClock.uptimeMillis() + 10_000L
+        val exe = exeBytes.toString(Charsets.UTF_8)
+        val conf = confBytes.toString(Charsets.UTF_8)
+        val id = HwGpu.programIdForPath(exe)
         while (true) {
-            val m = synchronized(peerLock) {
-                while (peer == null) {
+            val route = synchronized(peerLock) {
+                fun target(): PeerRoute = if (id != null && id in configuredPrograms)
+                    routes[id] ?: PeerRoute(-1, null) else PeerRoute(0, peer)
+                while (target().messenger == null) {
                     val remaining = deadline - SystemClock.uptimeMillis()
                     if (remaining <= 0L) return@synchronized null
-                    try {
-                        peerLock.wait(remaining)
-                    } catch (_: InterruptedException) {
+                    try { peerLock.wait(remaining) } catch (_: InterruptedException) {
                         Thread.currentThread().interrupt()
                         return@synchronized null
                     }
                 }
-                peer
+                target().also { slotOwners[slot] = SlotOwner(generation, it.rendererId) }
             } ?: run {
-                Log.e(TAG, "game channel $slot handoff timed out: games renderer is not connected")
+                Log.e(TAG, "game channel $slot handoff timed out: renderer is not connected")
                 return false
             }
             val data = Bundle().apply {
@@ -1248,14 +1547,17 @@ open class GpuService : Service() {
                 putString("conf", conf)
             }
             try {
-                m.send(Message.obtain(null, ADOPT).apply { this.data = data })
+                route.messenger!!.send(Message.obtain(null, ADOPT).apply { this.data = data })
                 return true
             } catch (e: android.os.RemoteException) {
                 synchronized(peerLock) {
-                    if (peer === m) peer = null
+                    if (slotOwners[slot] == SlotOwner(generation, route.rendererId)) slotOwners.remove(slot)
+                    if (id != null && routes[id]?.messenger === route.messenger)
+                        routes = routes + (id to route.copy(messenger = null))
+                    else if (peer === route.messenger) peer = null
                     peerLock.notifyAll()
                 }
-                Log.w(TAG, "game channel $slot handoff peer died; waiting for renderer restart", e)
+                Log.w(TAG, "game channel $slot renderer died; waiting for restart", e)
             }
         }
     }
@@ -1266,6 +1568,7 @@ open class GpuService : Service() {
         val m = peer ?: return
         val data = Bundle().apply {
             putBoolean("on", on); putInt("l", l); putInt("t", t); putInt("r", r); putInt("b", b)
+            putInt("rendererId", System.getenv("HWGPU_RENDERER_ID")?.toIntOrNull() ?: 0)
         }
         runCatching { m.send(Message.obtain(null, SET_HOLE).apply { this.data = data }) }
     }
@@ -1290,9 +1593,10 @@ open class GpuService : Service() {
     private external fun nativeSetHud(mode: Int)
     private external fun nativeSetD3dLayer(layer: SurfaceControl?, surface: Surface?)
     private external fun nativeSetCallbacks()
-    private external fun nativeAdopt(slot: Int, generation: Int, exe: String, conf: String): Boolean
+    private external fun nativeAdopt(slot: Int, generation: Int, exe: ByteArray, conf: ByteArray): Boolean
     private external fun nativeSetHole(on: Boolean, l: Int, t: Int, r: Int, b: Int)
     private external fun nativeGamesDied()
+    private external fun nativeGameDied(slot: Int, generation: Int)
     private external fun nativeSetUnderLayer(layer: SurfaceControl?)
     private external fun nativeSetPointerLayer(layer: SurfaceControl?)
     private external fun nativeLoadedLibraries(): Array<String>
@@ -1300,3 +1604,24 @@ open class GpuService : Service() {
 
 /** The games renderer: Direct3D programs that are not part of the desktop, in a process of their own. */
 class GameGpuService : GpuService()
+
+class AppGpuService1 : GpuService()
+class AppGpuService2 : GpuService()
+class AppGpuService3 : GpuService()
+class AppGpuService4 : GpuService()
+class AppGpuService5 : GpuService()
+class AppGpuService6 : GpuService()
+class AppGpuService7 : GpuService()
+class AppGpuService8 : GpuService()
+class AppGpuService9 : GpuService()
+class AppGpuService10 : GpuService()
+class AppGpuService11 : GpuService()
+class AppGpuService12 : GpuService()
+class AppGpuService13 : GpuService()
+class AppGpuService14 : GpuService()
+class AppGpuService15 : GpuService()
+class AppGpuService16 : GpuService()
+class AppGpuService17 : GpuService()
+class AppGpuService18 : GpuService()
+class AppGpuService19 : GpuService()
+class AppGpuService20 : GpuService()

@@ -10,6 +10,7 @@
 #include <android/log.h>
 #include <dlfcn.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -29,6 +30,7 @@
 #include <vulkan/vulkan.h>
 
 #include "hw_vk.h"
+#include "handoff.h"
 #include "hw_vk_pack.h"
 #include "hwgpu_ring.h"
 #include "../hwgpu_host.h"
@@ -150,15 +152,21 @@ struct Reader {
 
 /* Global Vulkan loader entry */
 struct VkLoader {
+    std::mutex mutex;
     void* lib = nullptr;
     PFN_vkGetInstanceProcAddr gipa = nullptr;
     PFN_vkCreateInstance createInstance = nullptr;
     PFN_vkEnumerateInstanceExtensionProperties enumInstExt = nullptr;
 
     bool init() {
-        if (gipa) return true;
+        std::lock_guard<std::mutex> lock(mutex);
+        if (gipa) return createInstance != nullptr;
         if (const char* wrapper = getenv("ANDROID_EMU_VK_LOADER_PATH")) {
             if (*wrapper) lib = dlopen(wrapper, RTLD_NOW | RTLD_LOCAL);
+        }
+        if (!lib && getenv("HWGPU_VK_STRICT")) {
+            LOGW("required Vulkan wrapper could not be loaded");
+            return false;
         }
         if (!lib) lib = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
         if (!lib) {
@@ -3355,6 +3363,22 @@ void hwvk_serve(void* chan, uint32_t slot, uint32_t generation, const uint8_t* f
             if (!buf.empty() && !hwgpu_read_all(chan, generation, 0, buf.data(), buf.size())) break;
         }
 
+        // The desktop reads the program identity before Vulkan is initialized,
+        // then hands the complete HELLO to the selected renderer. That process
+        // replays the HELLO with its own loader and per-program layer stack.
+        if (hwgpu_host_role() == 0 && hdr.op == HWVK_OP_HELLO) {
+            std::string exe, conf;
+            if (!hwvk_handoff::capture(hdr, buf.data(), buf.size(), exe, conf)) {
+                LOGW("channel %u: invalid Vulkan HELLO", slot);
+                break;
+            }
+            if (!hwgpu_host_handoff(slot, generation, exe.c_str(), conf.c_str())) {
+                LOGW("channel %u: Vulkan renderer handoff failed", slot);
+                break;
+            }
+            LOGI("channel %u: Vulkan program %s handed to games renderer", slot, exe.c_str());
+            return;
+        }
         if (!dispatch(c, hdr, buf.data(), buf.size())) {
             LOGW("channel %u dispatch failed on op=0x%x", slot, hdr.op);
             break;
@@ -3372,4 +3396,16 @@ void hwvk_serve(void* chan, uint32_t slot, uint32_t generation, const uint8_t* f
          (unsigned long long)c.stat_mem_wr, (unsigned long long)(c.stat_mem_wr_bytes >> 10),
          (unsigned long long)c.stat_mem_rd, (unsigned long long)(c.stat_mem_rd_bytes >> 10),
          c.stat_mem_rd_ns / 1e6);
+}
+
+// Reconstruct the HELLO consumed by the desktop and replay it in the renderer
+// selected for this program. No Vulkan objects existed before the handoff.
+extern "C" __attribute__((visibility("default")))
+void hwvk_adopt(void* chan, uint32_t slot, uint32_t generation, const char* exe, const char* conf) {
+    std::vector<uint8_t> message;
+    if (!hwvk_handoff::rebuild(exe, conf, message)) {
+        LOGW("channel %u: malformed Vulkan handoff", slot);
+        return;
+    }
+    hwvk_serve(chan, slot, generation, message.data(), message.size());
 }

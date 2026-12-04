@@ -81,45 +81,65 @@ class MainActivity : AppCompatActivity(), HomeScreen.Actions {
     private val pickIso = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) setup?.onIsoPicked(uri)
     }
+    /** Set when Desktop or a program's dialog asked for the file: it gets the new id, or null, instead of Default. */
+    private var importDone: ((String?) -> Unit)? = null
     private val pickDxvk = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@registerForActivityResult
+        val done = importDone
+        importDone = null
+        if (uri == null) {
+            done?.invoke(null)
+            return@registerForActivityResult
+        }
         Thread {
             val (id, error) = runCatching { HwGpu.importDxvk(this, uri) }.getOrElse { null to (it.message ?: "Could not read that file.") }
             runOnUiThread {
                 if (id == null) {
                     MaterialAlertDialogBuilder(this).setTitle("Not a DXVK for this app")
-                        .setMessage(error).setPositiveButton("OK", null).show()
-                    return@runOnUiThread
+                        .setMessage(error).setPositiveButton("OK") { _, _ -> done?.invoke(null) }.show()
+                } else if (done != null) {
+                    done(id)
+                } else {
+                    HwGpu.useDxvk(this, id)
+                    HwGpu.restartGames()
+                    home.refreshGraphics()
                 }
-                HwGpu.useDxvk(this, id)
-                HwGpu.restartGames()
-                home.refreshGraphics()
             }
         }.start()
     }
     /** One picker for both: a file that is a wrapper becomes a layer, anything else a driver. */
     private val pickDriver = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@registerForActivityResult
+        val done = importDone
+        importDone = null
+        if (uri == null) {
+            done?.invoke(null)
+            return@registerForActivityResult
+        }
         Thread {
             var title = "No driver found"
             var error: String? = "Choose a Vulkan driver or HyperWin layer: a .so, or a .zip that holds one."
+            var imported: String? = null
             val ok = runCatching {
                 if (HwGpu.isLayerFile(this, uri)) {
                     title = "Not a layer for this app"
-                    val (id, why) = HwGpu.importLayer(this, uri)
+                    val (id, why) = HwGpu.importLayer(this, uri, activate = done == null)
+                    imported = id
                     error = why
                     id != null
                 } else {
-                    HwGpu.importDriver(this, uri)?.also { HwGpu.useDriver(this, it) } != null
+                    imported = HwGpu.importDriver(this, uri)
+                    if (done == null) imported?.let { HwGpu.useDriver(this, it) }
+                    imported != null
                 }
             }.getOrElse { error = it.message ?: "Could not read that file."; false }
             runOnUiThread {
                 if (!ok) {
-                    MaterialAlertDialogBuilder(this).setTitle(title).setMessage(error).setPositiveButton("OK", null).show()
+                    MaterialAlertDialogBuilder(this).setTitle(title).setMessage(error)
+                        .setPositiveButton("OK") { _, _ -> done?.invoke(null) }.show()
                     return@runOnUiThread
                 }
-                HwGpu.restartGames()
+                if (done == null) HwGpu.restartGames()
                 if (screen == Screen.HOME) home.refresh(AvfLaunch.machine != null, status)
+                done?.invoke(imported)
             }
         }.start()
     }
@@ -1440,9 +1460,9 @@ class MainActivity : AppCompatActivity(), HomeScreen.Actions {
             .show()
     }
 
-    override fun importDxvk() = pickDxvk.launch(arrayOf("application/zip", "application/gzip", "application/x-gzip", "application/x-tar", "application/octet-stream", "*/*"))
+    override fun importDxvk(done: ((String?) -> Unit)?) { importDone = done; pickDxvk.launch(arrayOf("application/zip", "application/gzip", "application/x-gzip", "application/x-tar", "application/octet-stream", "*/*")) }
 
-    override fun importDriver() = pickDriver.launch(arrayOf("application/octet-stream", "application/zip", "application/x-sharedlib", "*/*"))
+    override fun importDriver(done: ((String?) -> Unit)?) { importDone = done; pickDriver.launch(arrayOf("application/octet-stream", "application/zip", "application/x-sharedlib", "*/*")) }
 
     private var guestPatchDialog: AlertDialog? = null
     private var offlinePatchRunning = false
