@@ -207,6 +207,7 @@ object AvfLaunch {
     ): String {
         if (this.machine != null || !booting.compareAndSet(false, true)) return BUSY
         try {
+            VmAccess.reapplyMemoryLimit(ctx)
             return bootWindowsOnce(ctx, onVmStarted, onVmStopped, machine, onConsole)
         } finally {
             booting.set(false)

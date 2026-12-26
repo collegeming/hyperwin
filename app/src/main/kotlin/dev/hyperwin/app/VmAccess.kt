@@ -3,9 +3,14 @@ package dev.hyperwin.app
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
 import android.widget.Toast
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import rikka.shizuku.Shizuku
@@ -59,14 +64,18 @@ object VmAccess {
             .show()
     }
 
-    private fun grant(a: Activity) {
-        if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) return runGrants(a)
+    private fun grant(a: Activity) = withPermission({
+        Toast.makeText(a, "Shizuku was not allowed to help.", Toast.LENGTH_LONG).show()
+    }) { runGrants(a) }
+
+    /** Runs [then] on the main thread with Shizuku's permission, asking for it first if needed. Shizuku must be running. */
+    private fun withPermission(refused: () -> Unit, then: () -> Unit) {
+        if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) return then()
         Shizuku.addRequestPermissionResultListener(object : Shizuku.OnRequestPermissionResultListener {
             override fun onRequestPermissionResult(requestCode: Int, grantResult: Int) {
                 Shizuku.removeRequestPermissionResultListener(this)
-                a.runOnUiThread {
-                    if (grantResult == PackageManager.PERMISSION_GRANTED) runGrants(a)
-                    else Toast.makeText(a, "Shizuku was not allowed to help.", Toast.LENGTH_LONG).show()
+                Handler(Looper.getMainLooper()).post {
+                    if (grantResult == PackageManager.PERMISSION_GRANTED) then() else refused()
                 }
             }
         })
@@ -75,7 +84,7 @@ object VmAccess {
 
     private fun runGrants(a: Activity) {
         Thread {
-            val failure = PERMS.firstNotNullOfOrNull { perm -> shell(arrayOf("pm", "grant", a.packageName, perm)) }
+            val failure = runCatching { PERMS.forEach { shell("pm", "grant", a.packageName, it) } }.exceptionOrNull()?.message
             a.runOnUiThread {
                 if (failure != null) {
                     MaterialAlertDialogBuilder(a).setTitle("It did not work")
@@ -91,13 +100,83 @@ object VmAccess {
         }.start()
     }
 
-    /** Runs a command as Shizuku's shell. Null when it worked, else what went wrong. */
-    private fun shell(cmd: Array<String>): String? = runCatching {
+    // Android 17 closes an app that goes over its memory limit, and Windows' RAM counts toward HyperWin's.
+    // https://github.com/nanofuxion/hyperwin/issues/5
+    const val PREF_MEMORY_LIMIT = "liftMemoryLimit"
+
+    /** Why the last try to lift or restore the limit failed, for the settings row. */
+    @Volatile var memoryLimitProblem: String? = null
+        private set
+
+    /** The settings switch. [done] runs on the main thread with whether the change took effect. */
+    fun setMemoryLimitLifted(a: Activity, lift: Boolean, done: (Boolean) -> Unit) {
+        fun fail(reason: String) {
+            val why = if (lift) reason else "$reason The limit comes back when the phone restarts."
+            memoryLimitProblem = why
+            MaterialAlertDialogBuilder(a).setTitle("It did not work").setMessage(why).setPositiveButton("OK", null).show()
+            done(false)
+        }
+        if (!installed(a)) return fail("This needs the Shizuku app. Install it, start it, then try again.")
+        if (!running()) return fail("Shizuku is not running. Open it, start it, then try again.")
+        withPermission({ fail("Shizuku was not allowed to help. Allow HyperWin in the Shizuku app, then try again.") }) {
+            Thread {
+                val why = applyMemoryLimit(lift)
+                a.runOnUiThread { if (why == null) done(true) else fail(why) }
+            }.start()
+        }
+    }
+
+    /** Before Windows starts, off the main thread: the phone forgets the exemption at each restart. */
+    fun reapplyMemoryLimit(ctx: Context) {
+        if (Build.VERSION.SDK_INT < 37 ||
+            !ctx.getSharedPreferences("hyperwin", Context.MODE_PRIVATE).getBoolean(PREF_MEMORY_LIMIT, false)) return
+        var why: String? = "Shizuku did not answer."
+        val worker = Thread {
+            // Shizuku hands a new process its connection a moment after it starts.
+            var tries = 0
+            while (!running() && tries++ < 20) Thread.sleep(100)
+            why = if (!running()) "Shizuku is not running." else applyMemoryLimit(true)
+        }
+        worker.start()
+        worker.join(5000)   // Windows starts either way.
+        memoryLimitProblem = why
+        if (why == null) return
+        Log.w("HyperWin", "memory limit not lifted: $why")
+        Handler(Looper.getMainLooper()).post {
+            Toast.makeText(ctx, "Android's memory limit is still on. $why", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /**
+     * Null when it worked, else what went wrong. Android keeps one exempt app at a time, and `ignore none`
+     * clears it whoever it is, so it only runs while the exemption is still HyperWin's.
+     */
+    private fun applyMemoryLimit(lift: Boolean): String? = runCatching {
+        val uid = android.os.Process.myUid().toString()
+        // Null when `status` is missing or reads differently: then the exit code of `ignore` decides.
+        fun exempt() = runCatching { shell("am", "memory-limiter", "status") }.getOrNull()
+            ?.let { Regex("""ignored=(\S+)""").find(it)?.groupValues?.get(1) }
+        val before = exempt()
+        if (lift && before != uid && before != "all") {
+            shell("am", "memory-limiter", "ignore", uid)
+            Thread.sleep(200)   // The limiter takes the change on its own thread.
+            check((exempt() ?: uid) == uid) { "Android did not accept the change." }
+        } else if (!lift) {
+            check(before != null) { "Android did not say which app has the limit lifted." }
+            if (before == uid) shell("am", "memory-limiter", "ignore", "none")
+        }
+        memoryLimitProblem = null
+    }.exceptionOrNull()?.let { it.message ?: it.toString() }
+
+    /** Runs a fixed command as Shizuku's shell and returns what it printed. Throws what went wrong. */
+    private fun shell(vararg cmd: String): String {
         // Shizuku keeps newProcess private since version 13, but the call still works.
         val m = Shizuku::class.java.getDeclaredMethod("newProcess", Array<String>::class.java, Array<String>::class.java, String::class.java)
             .apply { isAccessible = true }
         val p = m.invoke(null, cmd, null, null) as Process
+        val out = p.inputStream.bufferedReader().readText()
         val err = p.errorStream.bufferedReader().readText().trim()
-        if (p.waitFor() == 0) null else err.ifEmpty { "exit ${p.exitValue()}" }
-    }.getOrElse { it.message ?: it.toString() }
+        check(p.waitFor() == 0) { err.ifEmpty { out.trim() }.ifEmpty { "exit ${p.exitValue()}" } }
+        return out
+    }
 }

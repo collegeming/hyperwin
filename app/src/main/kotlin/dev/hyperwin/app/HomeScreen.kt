@@ -2,6 +2,9 @@ package dev.hyperwin.app
 
 import android.app.ActivityManager
 import android.content.Context
+import com.google.android.material.materialswitch.MaterialSwitch
+import android.widget.Toast
+import android.os.Build
 import android.content.SharedPreferences
 import android.content.res.ColorStateList
 import android.view.Gravity
@@ -980,7 +983,41 @@ class HomeScreen(
         experimental.gravity = Gravity.TOP
         (experimental.getChildAt(1).layoutParams as LinearLayout.LayoutParams).topMargin = ctx.dp(2)
         cpuStatus.setPadding(ctx.dp(20), 0, ctx.dp(20), ctx.dp(12))
-        return Ui.section(ctx, "Performance", cores, memory, disk, experimental, cpuStatus)
+        val rows = listOfNotNull(cores, memory, memoryLimit(), disk, experimental, cpuStatus)
+        return Ui.section(ctx, "Performance", *rows.toTypedArray())
+    }
+
+    /** Android 17 and newer only: older Android has no per-app memory limiter. */
+    private fun memoryLimit(): View? {
+        val activity = ctx as? android.app.Activity
+        if (Build.VERSION.SDK_INT < 37 || activity == null) return null
+        val about = "Stops Android closing HyperWin for using too much memory. Android can still close apps when the whole phone runs low. " +
+            "Needs Shizuku, running again after each phone restart. Only one app can have this at a time."
+        fun summary() = about + (VmAccess.memoryLimitProblem?.let { "\nNot working: $it" } ?: "")
+        fun wanted() = prefs.getBoolean(VmAccess.PREF_MEMORY_LIMIT, false)
+        lateinit var row: LinearLayout
+        row = Ui.switchRow(ctx, "Lift Android's memory limit", summary(), wanted()) { on ->
+            // Also reached when a failed try flips the switch back: nothing is on, so nothing to undo.
+            if (!on && !wanted()) return@switchRow
+            val toggle = row.getChildAt(1) as MaterialSwitch
+            row.isEnabled = false
+            toggle.isEnabled = false
+            // Off stops the reapplying even if Shizuku can't undo it now; a phone restart does.
+            if (!on) prefs.edit().putBoolean(VmAccess.PREF_MEMORY_LIMIT, false).apply()
+            VmAccess.setMemoryLimitLifted(activity, on) { worked ->
+                row.isEnabled = true
+                toggle.isEnabled = true
+                if (on && worked) {
+                    prefs.edit().putBoolean(VmAccess.PREF_MEMORY_LIMIT, true).apply()
+                    Toast.makeText(ctx, "On. Close and reopen HyperWin once for the full effect.", Toast.LENGTH_LONG).show()
+                } else if (on) {
+                    toggle.isChecked = false
+                }
+                row.setSummary(summary())
+                row.contentDescription = "Lift Android's memory limit. ${summary()}"
+            }
+        }
+        return row.keepVisibleWhenCollapsed()
     }
 
     private fun startup() = Ui.section(ctx, "When HyperWin opens",
