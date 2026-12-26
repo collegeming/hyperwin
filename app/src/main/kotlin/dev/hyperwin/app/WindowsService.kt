@@ -38,6 +38,8 @@ class WindowsService : Service() {
             Log.w(TAG, "foreground with the microphone refused", it)
             startForeground(NOTE_ID, note, media)
         }.onFailure { Log.w(TAG, "foreground service refused", it) }
+        pending = false
+        if (app == null) stopSelf()     // stopped before Android got here
         return START_NOT_STICKY
     }
 
@@ -46,12 +48,14 @@ class WindowsService : Service() {
         private const val CHANNEL = "windows"
         private const val NOTE_ID = 1
         @Volatile private var app: Context? = null
+        @Volatile private var pending = false
 
         /** When the VM starts, while the app is in front. */
         fun start(ctx: Context) {
             app = ctx.applicationContext
+            pending = true
             runCatching { ctx.startForegroundService(Intent(ctx, WindowsService::class.java)) }
-                .onFailure { Log.w(TAG, "could not start the foreground service", it) }
+                .onFailure { pending = false; Log.w(TAG, "could not start the foreground service", it) }
         }
 
         /** Again with the service types the permissions allow now. */
@@ -60,7 +64,8 @@ class WindowsService : Service() {
         }
 
         fun stop() {
-            app?.let { it.stopService(Intent(it, WindowsService::class.java)) }
+            // Stopping a service before its startForeground() crashes the app, so then it stops itself.
+            app?.let { if (!pending) it.stopService(Intent(it, WindowsService::class.java)) }
             app = null
         }
     }

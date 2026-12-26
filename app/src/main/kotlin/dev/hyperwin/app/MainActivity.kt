@@ -1350,14 +1350,15 @@ class MainActivity : AppCompatActivity(), HomeScreen.Actions {
                     status = "Windows is running."
                 } else if (report.startsWith("stopped") && AvfLaunch.lastStopWasReboot) {
                     startWindows(restart = true)
-                } else if (retryable && attempt < 4) {
+                } else if (retryable && attempt < 4 && !AvfLaunch.onlyProtectedVms(this)) {
                     // The firmware sometimes faults at power-on (ArmCpuDxe, splitting a live page
                     // table entry under KVM), and sometimes twice running. A try costs about a second.
                     synchronized(console) { console.append("\n").append(report).append("\nTrying once more.\n") }
                     startWindows(restart, attempt + 1)
                 } else {
                     synchronized(console) { console.append("\n").append(report) }
-                    status = "Windows could not start. The log under Advanced has the details."
+                    status = if (AvfLaunch.onlyProtectedVms(this)) AvfLaunch.PROTECTED_ONLY
+                        else "Windows could not start. The log under Advanced has the details."
                     booting.visibility = View.GONE
                     show(Screen.HOME)
                 }

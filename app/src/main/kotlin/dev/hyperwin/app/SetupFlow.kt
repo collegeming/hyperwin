@@ -187,11 +187,16 @@ class SetupFlow(
         problem.text = ""
     }
 
-    private fun welcome() = Ui.section(ctx, "What happens next",
-        Ui.row(ctx, "Choose your Windows ISO", "A Windows 11 ARM64 image you downloaded."),
-        Ui.row(ctx, "Pick cores, memory and disk size", "You can change cores and memory later."),
-        Ui.row(ctx, "Create your account", "Then HyperWin does the rest."),
-    )
+    private fun welcome(): View {
+        val steps = Ui.section(ctx, "What happens next",
+            Ui.row(ctx, "Choose your Windows ISO", "A Windows 11 ARM64 image you downloaded."),
+            Ui.row(ctx, "Pick cores, memory and disk size", "You can change cores and memory later."),
+            Ui.row(ctx, "Create your account", "Then HyperWin does the rest."),
+        )
+        if (!AvfLaunch.onlyProtectedVms(ctx)) return steps
+        val warning = Ui.text(ctx, M.attr.textAppearanceBodyLarge, M.attr.colorError, AvfLaunch.PROTECTED_ONLY)
+        return Ui.column(ctx, warning, steps.spaced(16))
+    }
 
     private fun isoPage(): View {
         (edition.first.parent as? LinearLayout)?.removeView(edition.first)

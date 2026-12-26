@@ -647,6 +647,15 @@ object AvfLaunch {
         }
     }
 
+    const val PROTECTED_ONLY = "This phone only offers protected virtual machines. " +
+        "HyperWin needs a non-protected one, so Windows cannot start here."
+
+    /** True only when Android says this phone runs protected VMs and no others. Unreadable counts as false. */
+    fun onlyProtectedVms(ctx: Context): Boolean = runCatching {
+        val cls = Class.forName(PKG + "VirtualMachineManager")
+        cls.getMethod("getCapabilities").invoke(ctx.getSystemService(cls)) == 1   // CAPABILITY_PROTECTED_VM alone
+    }.getOrDefault(false)
+
     private fun fail(message: String): String {
         Log.e(TAG, message)
         return message
