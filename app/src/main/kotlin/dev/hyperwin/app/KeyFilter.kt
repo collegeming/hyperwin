@@ -13,8 +13,8 @@ import java.util.Collections
  * screen has focus, [KeyFilterService] hands them to the same VsockInput path as other keys.
  */
 internal object KeyFilter {
-    /** Set by MainActivity only while the Windows screen is focused and a VM is running. */
-    @Volatile var active: Boolean = false
+    /** The activity currently showing HyperWin; cleared from onDestroy. */
+    @Volatile var host: MainActivity? = null
 
     private data class KeyId(val deviceId: Int, val keyCode: Int, val scanCode: Int)
     private val pressed = Collections.synchronizedSet(HashSet<KeyId>())
@@ -24,7 +24,7 @@ internal object KeyFilter {
         if (event.action != KeyEvent.ACTION_DOWN && event.action != KeyEvent.ACTION_UP) return false
         val id = KeyId(event.deviceId, event.keyCode, event.scanCode)
         val release = event.action == KeyEvent.ACTION_UP && pressed.remove(id)
-        if (!active && !release) return false
+        if (!release && host?.isKeyFilterActive() != true) return false
         // Some tablet keyboard layouts expose the physical Esc key as Android Back (scan code 1).
         // Forward that key to Windows as Escape so it closes Windows dialogs; other Back events
         // stay with Android as the way out of the Windows screen.

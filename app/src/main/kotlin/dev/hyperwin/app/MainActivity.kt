@@ -234,6 +234,7 @@ class MainActivity : AppCompatActivity(), HomeScreen.Actions {
     override fun onCreate(savedInstanceState: Bundle?) {
         DynamicColors.applyToActivityIfAvailable(this)
         super.onCreate(savedInstanceState)
+        KeyFilter.host = this
         WindowCompat.setDecorFitsSystemWindows(window, false)
         VsockInput.touchMode = if (prefs.getBoolean(TRACKPAD, false)) VsockInput.TouchMode.TRACKPAD else VsockInput.TouchMode.TOUCH
         VsockInput.gameSpeed = prefs.getFloat(GAME_SPEED, 1f)
@@ -396,7 +397,6 @@ class MainActivity : AppCompatActivity(), HomeScreen.Actions {
         if (AvfLaunch.machine != null) guestDisplay.vmStarted(AvfLaunch.sharedWindow)
         followSize.run()
         if (screen == Screen.WINDOWS) immersive(true)
-        updateKeyFilter()
         // The accessibility settings may have just been toggled; refresh the row's on/off summary.
         if (screen == Screen.HOME) home.refresh(AvfLaunch.machine != null, status)
         applyDisplayMode()   // the Game Dashboard mode may have changed meanwhile
@@ -413,7 +413,6 @@ class MainActivity : AppCompatActivity(), HomeScreen.Actions {
 
     override fun onPause() {
         setGameFpsPing(false)
-        KeyFilter.active = false
         super.onPause()
         root.removeCallbacks(followSize)
         GuestAudio.askMic = null
@@ -429,14 +428,16 @@ class MainActivity : AppCompatActivity(), HomeScreen.Actions {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         updateCapture()
-        updateKeyFilter()
     }
 
-    /** Accessibility key filtering is on only while our Windows screen is the focused window. */
-    private fun updateKeyFilter() {
-        KeyFilter.active = ::guest.isInitialized && screen == Screen.WINDOWS &&
-            hasWindowFocus() && AvfLaunch.machine != null
+    override fun onDestroy() {
+        if (KeyFilter.host === this) KeyFilter.host = null
+        super.onDestroy()
     }
+
+    /** Accessibility key filtering is allowed only while this Windows screen is the focused window. */
+    internal fun isKeyFilterActive(): Boolean =
+        ::guest.isInitialized && screen == Screen.WINDOWS && hasWindowFocus() && AvfLaunch.machine != null
 
     private fun mousePresent() = android.view.InputDevice.getDeviceIds().any { id ->
         val d = android.view.InputDevice.getDevice(id) ?: return@any false
@@ -495,7 +496,6 @@ class MainActivity : AppCompatActivity(), HomeScreen.Actions {
         }
         immersive(next == Screen.WINDOWS)
         updateCapture()
-        updateKeyFilter()
         if (next == Screen.WINDOWS) GameSettings.watchHeat(this) else GameSettings.stopHeat()
         if (next != Screen.WINDOWS) GamepadInput.stopAllRumble()
     }
