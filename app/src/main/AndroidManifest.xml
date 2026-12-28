@@ -75,6 +75,18 @@
         <service android:name=".AppGpuService20" android:process=":appgpu20" android:exported="false" />
         <service android:name=".WindowsService" android:exported="false"
             android:foregroundServiceType="mediaPlayback|microphone" />
+        <!-- Optional: receives hardware shortcuts (Win+E, Alt+Tab) before Android handles them. -->
+        <service
+            android:name=".KeyFilterService"
+            android:exported="false"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/key_filter_service" />
+        </service>
         <provider
             android:name="rikka.shizuku.ShizukuProvider"
             android:authorities="${applicationId}.shizuku"

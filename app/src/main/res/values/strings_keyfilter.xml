@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="keyfilter_title">Windows keyboard shortcuts first</string>
+    <string name="keyfilter_on">On. Win+E, Alt+Tab and other hardware shortcuts go to Windows while it is showing.</string>
+    <string name="keyfilter_off">Off. Tap to enable HyperWin\'s accessibility key filter; Android handles those shortcuts until then.</string>
+    <string name="keyfilter_summary">Send keyboard shortcuts to Windows</string>
+    <string name="keyfilter_description">While the Windows screen is showing, send hardware keyboard shortcuts such as Win+E and Alt+Tab to Windows instead of letting Android handle them. Back, Home and volume keys stay with Android.</string>
+</resources>
