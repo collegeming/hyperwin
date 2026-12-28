@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gpu_label_bcn">BC 纹理</string>
+    <string name="gpu_label_phone_default">手机默认</string>
+
+    <string name="gpu_file_open_failed">无法打开该文件。</string>
+    <string name="gpu_dxvk_dll_archive">该压缩包包含 Windows DLL，而不是 Android HwD3D 构建（libdxvk_*.so）。请使用 gpu/host/hwd3d/build.sh 构建。</string>
+    <string name="gpu_dxvk_no_meta">该压缩包中没有 meta.json。请使用 gpu/host/hwd3d/build.sh 生成。</string>
+    <string name="gpu_dxvk_abi_mismatch">该构建针对 HwD3D ABI %1$d，而此应用使用 ABI %2$d。请使用本应用的补丁重新构建。</string>
+    <string name="gpu_dxvk_missing_libs">该压缩包中缺少 libdxvk_dxgi.so 和 libdxvk_d3d11.so。</string>
+
+    <string name="gpu_layer_read_failed">无法读取该文件。</string>
+    <string name="gpu_layer_zip_too_big">该 zip 文件过大。</string>
+    <string name="gpu_zip_no_so">该 zip 中没有 .so 文件。</string>
+    <string name="gpu_zip_multiple_layers">该 zip 中包含多个层。</string>
+    <string name="gpu_layer_not_so">层必须是一个 .so 文件。</string>
+    <string name="gpu_layer_reserved_name">%1$s 是应用保留的名称。</string>
+    <string name="gpu_layer_driver_name_conflict">已有驱动文件使用名称 %1$s。</string>
+    <string name="gpu_layer_not_arm64">这不是 arm64 架构的 Android 库。</string>
+    <string name="gpu_layer_no_vk_icd">该库未导出 vk_icdGetInstanceProcAddr。</string>
+    <string name="gpu_layer_not_chain">该库不符合 HyperWin 的层链规范。</string>
+    <string name="gpu_layer_no_symbol">该层库未导出 %1$s。</string>
+    <string name="gpu_layer_store_failed">无法保存该层。</string>
+
+    <string name="gpu_describe_layers_over_driver">%1$s（基于 %2$s）</string>
+    <string name="gpu_cache_under_1mb">不足 1 MB</string>
+    <string name="gpu_cache_game_one">1 个游戏</string>
+    <string name="gpu_cache_game_count">%1$d 个游戏</string>
+    <string name="gpu_cache_shared">共享</string>
+</resources>

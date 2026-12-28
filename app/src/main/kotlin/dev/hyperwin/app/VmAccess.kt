@@ -41,31 +41,35 @@ object VmAccess {
 
     private fun ask(a: Activity) {
         val state = when { !installed(a) -> 0; !running() -> 1; else -> 2 }
-        val steps = "Windows runs in a virtual machine, and Android only lets a computer or a helper app switch that on for an app. This is a one-time step.\n\n" + when (state) {
-            0 -> "The easy way is Shizuku. Install it, start it from Wireless debugging, then come back here."
-            1 -> "Shizuku is installed but not running. Open it, start it, then come back here."
-            else -> "Shizuku is ready. Tap Allow to switch it on."
-        } + "\n\nNo Shizuku? Copy the adb command and run it from a computer once."
+        val steps = a.getString(R.string.shell_vm_access_intro) + "\n\n" + when (state) {
+            0 -> a.getString(R.string.shell_vm_access_step_install)
+            1 -> a.getString(R.string.shell_vm_access_step_start)
+            else -> a.getString(R.string.shell_vm_access_step_ready)
+        } + "\n\n" + a.getString(R.string.shell_vm_access_fallback_hint)
         MaterialAlertDialogBuilder(a)
-            .setTitle("Allow virtual machines")
+            .setTitle(R.string.shell_vm_access_title)
             .setMessage(steps)
-            .setPositiveButton(when (state) { 0 -> "Get Shizuku"; 1 -> "Open Shizuku"; else -> "Allow" }) { _, _ ->
+            .setPositiveButton(when (state) {
+                0 -> R.string.shell_vm_access_get_shizuku
+                1 -> R.string.shell_vm_access_open_shizuku
+                else -> R.string.shell_vm_access_allow
+            }) { _, _ ->
                 when (state) {
                     0 -> a.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SHIZUKU_PAGE)))
                     1 -> a.packageManager.getLaunchIntentForPackage(SHIZUKU)?.let { a.startActivity(it) }
                     else -> grant(a)
                 }
             }
-            .setNeutralButton("Copy adb command") { _, _ ->
+            .setNeutralButton(R.string.shell_vm_access_copy_adb) { _, _ ->
                 (a.getSystemService(ClipboardManager::class.java)).setPrimaryClip(ClipData.newPlainText("adb", adbCommand(a)))
-                Toast.makeText(a, "Copied. Run it once, then start Windows again.", Toast.LENGTH_LONG).show()
+                Toast.makeText(a, R.string.shell_vm_access_copied, Toast.LENGTH_LONG).show()
             }
-            .setNegativeButton("Cancel", null)
+            .setNegativeButton(R.string.shell_cancel, null)
             .show()
     }
 
     private fun grant(a: Activity) = withPermission({
-        Toast.makeText(a, "Shizuku was not allowed to help.", Toast.LENGTH_LONG).show()
+        Toast.makeText(a, R.string.shell_vm_access_denied, Toast.LENGTH_LONG).show()
     }) { runGrants(a) }
 
     /** Runs [then] on the main thread with Shizuku's permission, asking for it first if needed. Shizuku must be running. */
@@ -87,11 +91,12 @@ object VmAccess {
             val failure = runCatching { PERMS.forEach { shell("pm", "grant", a.packageName, it) } }.exceptionOrNull()?.message
             a.runOnUiThread {
                 if (failure != null) {
-                    MaterialAlertDialogBuilder(a).setTitle("It did not work")
-                        .setMessage("This phone may not support virtual machines.\n\n$failure").setPositiveButton("OK", null).show()
+                    MaterialAlertDialogBuilder(a).setTitle(R.string.shell_vm_access_failed_title)
+                        .setMessage(a.getString(R.string.shell_vm_access_failed_message, failure))
+                        .setPositiveButton(R.string.shell_ok, null).show()
                 } else {
                     // The group id that opens the VM service only reaches a new process.
-                    Toast.makeText(a, "Done. Restarting the app.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(a, R.string.shell_vm_access_done, Toast.LENGTH_SHORT).show()
                     a.startActivity(a.packageManager.getLaunchIntentForPackage(a.packageName)!!
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
                     android.os.Process.killProcess(android.os.Process.myPid())
@@ -111,16 +116,16 @@ object VmAccess {
     /** The settings switch. [done] runs on the main thread with whether the change took effect. */
     fun setMemoryLimitLifted(a: Activity, lift: Boolean, done: (Boolean) -> Unit) {
         fun fail(reason: String) {
-            val why = if (lift) reason else "$reason The limit comes back when the phone restarts."
+            val why = if (lift) reason else a.getString(R.string.shell_memory_limit_fail_restore, reason)
             memoryLimitProblem = why
-            MaterialAlertDialogBuilder(a).setTitle("It did not work").setMessage(why).setPositiveButton("OK", null).show()
+            MaterialAlertDialogBuilder(a).setTitle(R.string.shell_vm_access_failed_title).setMessage(why).setPositiveButton(R.string.shell_ok, null).show()
             done(false)
         }
-        if (!installed(a)) return fail("This needs the Shizuku app. Install it, start it, then try again.")
-        if (!running()) return fail("Shizuku is not running. Open it, start it, then try again.")
-        withPermission({ fail("Shizuku was not allowed to help. Allow HyperWin in the Shizuku app, then try again.") }) {
+        if (!installed(a)) return fail(a.getString(R.string.shell_memory_limit_no_shizuku))
+        if (!running()) return fail(a.getString(R.string.shell_memory_limit_shizuku_not_running))
+        withPermission({ fail(a.getString(R.string.shell_memory_limit_denied)) }) {
             Thread {
-                val why = applyMemoryLimit(lift)
+                val why = applyMemoryLimit(lift, a)
                 a.runOnUiThread { if (why == null) done(true) else fail(why) }
             }.start()
         }
@@ -130,12 +135,12 @@ object VmAccess {
     fun reapplyMemoryLimit(ctx: Context) {
         if (Build.VERSION.SDK_INT < 37 ||
             !ctx.getSharedPreferences("hyperwin", Context.MODE_PRIVATE).getBoolean(PREF_MEMORY_LIMIT, false)) return
-        var why: String? = "Shizuku did not answer."
+        var why: String? = ctx.getString(R.string.shell_memory_limit_no_answer)
         val worker = Thread {
             // Shizuku hands a new process its connection a moment after it starts.
             var tries = 0
             while (!running() && tries++ < 20) Thread.sleep(100)
-            why = if (!running()) "Shizuku is not running." else applyMemoryLimit(true)
+            why = if (!running()) ctx.getString(R.string.shell_memory_limit_stopped) else applyMemoryLimit(true, ctx)
         }
         worker.start()
         worker.join(5000)   // Windows starts either way.
@@ -143,7 +148,7 @@ object VmAccess {
         if (why == null) return
         Log.w("HyperWin", "memory limit not lifted: $why")
         Handler(Looper.getMainLooper()).post {
-            Toast.makeText(ctx, "Android's memory limit is still on. $why", Toast.LENGTH_LONG).show()
+            Toast.makeText(ctx, ctx.getString(R.string.shell_memory_limit_still_on, why), Toast.LENGTH_LONG).show()
         }
     }
 
@@ -151,7 +156,7 @@ object VmAccess {
      * Null when it worked, else what went wrong. Android keeps one exempt app at a time, and `ignore none`
      * clears it whoever it is, so it only runs while the exemption is still HyperWin's.
      */
-    private fun applyMemoryLimit(lift: Boolean): String? = runCatching {
+    private fun applyMemoryLimit(lift: Boolean, ctx: Context): String? = runCatching {
         val uid = android.os.Process.myUid().toString()
         // Null when `status` is missing or reads differently: then the exit code of `ignore` decides.
         fun exempt() = runCatching { shell("am", "memory-limiter", "status") }.getOrNull()
@@ -160,9 +165,9 @@ object VmAccess {
         if (lift && before != uid && before != "all") {
             shell("am", "memory-limiter", "ignore", uid)
             Thread.sleep(200)   // The limiter takes the change on its own thread.
-            check((exempt() ?: uid) == uid) { "Android did not accept the change." }
+            check((exempt() ?: uid) == uid) { ctx.getString(R.string.shell_memory_limit_rejected) }
         } else if (!lift) {
-            check(before != null) { "Android did not say which app has the limit lifted." }
+            check(before != null) { ctx.getString(R.string.shell_memory_limit_unknown_owner) }
             if (before == uid) shell("am", "memory-limiter", "ignore", "none")
         }
         memoryLimitProblem = null
