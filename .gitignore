@@ -6,6 +6,10 @@ local.properties
 app/build/
 app/.cxx/
 
+# Native libraries unpacked from the official APK for prebuilt builds
+# (see .github/workflows/build-apk.yml); never committed.
+app/src/main/jniLibs/
+
 # Third-party UEFI tree. Built locally, not part of this repo.
 firmware/edk2-gunyah/
 
