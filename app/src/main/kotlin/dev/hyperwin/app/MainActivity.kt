@@ -397,6 +397,8 @@ class MainActivity : AppCompatActivity(), HomeScreen.Actions {
         followSize.run()
         if (screen == Screen.WINDOWS) immersive(true)
         updateKeyFilter()
+        // The accessibility settings may have just been toggled; refresh the row's on/off summary.
+        if (screen == Screen.HOME) home.refresh(AvfLaunch.machine != null, status)
         applyDisplayMode()   // the Game Dashboard mode may have changed meanwhile
     }
 
