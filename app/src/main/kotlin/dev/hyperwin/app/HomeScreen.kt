@@ -628,7 +628,7 @@ class HomeScreen(
                 if (KeyFilter.isEnabled(ctx)) R.string.home_immersive_keys_on
                 else R.string.home_immersive_keys_off
             ), Ui.chevron(ctx)) {
-            val detail = android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_DETAILS_SETTINGS)
+            val detail = android.content.Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS")
                 .putExtra(android.content.Intent.EXTRA_COMPONENT_NAME,
                     android.content.ComponentName(ctx, KeyFilterService::class.java).flattenToString())
             runCatching { ctx.startActivity(detail) }.onFailure {
