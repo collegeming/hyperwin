@@ -98,6 +98,10 @@
     <string name="home_section_touch_mouse">触控和鼠标</string>
     <string name="home_trackpad_mode">触控板模式</string>
     <string name="home_trackpad_mode_summary">屏幕会像笔记本电脑的触控板一样移动鼠标，游戏中也一样：点按即单击，点按并拖动，双指滚动。Windows 的触摸键盘仍可点按操作。关闭后作为触摸屏使用。</string>
+    <string name="home_immersive_keys">Windows 键盘快捷键优先</string>
+    <string name="home_immersive_keys_on">已开启。显示 Windows 时，Win+E、Alt+Tab 等硬件快捷键将发送给 Windows。</string>
+    <string name="home_immersive_keys_off">未开启。点此启用 HyperWin 的辅助功能按键过滤器；启用前这些快捷键仍由 Android 处理。</string>
+    <string name="home_immersive_keys_settings">打开辅助功能设置</string>
     <string name="home_rumble">振动</string>
     <string name="home_rumble_summary">游戏的振动会传给手柄，并按下方设置传给手机。关闭后完全不振动。</string>
     <string name="home_player1_rumble">玩家 1 的振动输出到手机</string>

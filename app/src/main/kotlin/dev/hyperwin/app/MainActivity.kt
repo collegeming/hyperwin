@@ -396,6 +396,7 @@ class MainActivity : AppCompatActivity(), HomeScreen.Actions {
         if (AvfLaunch.machine != null) guestDisplay.vmStarted(AvfLaunch.sharedWindow)
         followSize.run()
         if (screen == Screen.WINDOWS) immersive(true)
+        updateKeyFilter()
         applyDisplayMode()   // the Game Dashboard mode may have changed meanwhile
     }
 
@@ -410,6 +411,7 @@ class MainActivity : AppCompatActivity(), HomeScreen.Actions {
 
     override fun onPause() {
         setGameFpsPing(false)
+        KeyFilter.active = false
         super.onPause()
         root.removeCallbacks(followSize)
         GuestAudio.askMic = null
@@ -425,6 +427,13 @@ class MainActivity : AppCompatActivity(), HomeScreen.Actions {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         updateCapture()
+        updateKeyFilter()
+    }
+
+    /** Accessibility key filtering is on only while our Windows screen is the focused window. */
+    private fun updateKeyFilter() {
+        KeyFilter.active = ::guest.isInitialized && screen == Screen.WINDOWS &&
+            hasWindowFocus() && AvfLaunch.machine != null
     }
 
     private fun mousePresent() = android.view.InputDevice.getDeviceIds().any { id ->
@@ -484,6 +493,7 @@ class MainActivity : AppCompatActivity(), HomeScreen.Actions {
         }
         immersive(next == Screen.WINDOWS)
         updateCapture()
+        updateKeyFilter()
         if (next == Screen.WINDOWS) GameSettings.watchHeat(this) else GameSettings.stopHeat()
         if (next != Screen.WINDOWS) GamepadInput.stopAllRumble()
     }
@@ -1539,7 +1549,7 @@ class MainActivity : AppCompatActivity(), HomeScreen.Actions {
         const val GAME_SPEED = "gameMouseSpeed"
         const val FPS_HUD = "fpsHud"
         private const val EXTRA_PREPARE_ISO = "prepareIso"
-        private val HOST_KEYS = setOf(
+        val HOST_KEYS = setOf(
             KeyEvent.KEYCODE_BACK,
             KeyEvent.KEYCODE_HOME,
             KeyEvent.KEYCODE_POWER,
