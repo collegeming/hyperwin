@@ -46,7 +46,7 @@ internal object LayerSettingsDialog {
             Ui.text(ctx, appearance, color, value)
 
         if (manifest.presets.isNotEmpty()) {
-            root.addView(text(M.attr.textAppearanceLabelLarge, "Presets", M.attr.colorOnSurfaceVariant))
+            root.addView(text(M.attr.textAppearanceLabelLarge, ctx.getString(R.string.shell_layer_presets), M.attr.colorOnSurfaceVariant))
             val choices = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
             for (preset in manifest.presets) {
                 choices.addView(Ui.button(ctx, preset.label, M.attr.materialButtonOutlinedStyle) {
@@ -157,30 +157,30 @@ internal object LayerSettingsDialog {
 
         standard.forEach { addSetting(it, root) }
         if (advanced.isNotEmpty()) {
-            val more = Ui.button(ctx, "Show more settings", M.attr.materialButtonOutlinedStyle) { }
+            val more = Ui.button(ctx, ctx.getString(R.string.shell_layer_show_more), M.attr.materialButtonOutlinedStyle) { }
             val advancedBox = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
             advanced.forEach { addSetting(it, advancedBox) }
             more.setOnClickListener {
                 val showing = advancedBox.visibility != View.VISIBLE
                 advancedBox.visibility = if (showing) View.VISIBLE else View.GONE
-                more.text = if (showing) "Show fewer settings" else "Show more settings"
+                more.text = if (showing) ctx.getString(R.string.shell_layer_show_fewer) else ctx.getString(R.string.shell_layer_show_more)
             }
             root.addView(more, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { topMargin = ctx.dp(8) })
             root.addView(advancedBox)
         }
         if (windowsRunning) root.addView(text(M.attr.textAppearanceBodySmall,
-            "Applying changes restarts the games graphics service and interrupts games using it.",
+            ctx.getString(R.string.shell_layer_apply_warning),
             M.attr.colorOnSurfaceVariant).apply { setPadding(0, ctx.dp(16), 0, 0) })
-        if (onRemove != null) root.addView(Ui.button(ctx, "Remove layer", M.attr.materialButtonOutlinedStyle) {
+        if (onRemove != null) root.addView(Ui.button(ctx, ctx.getString(R.string.shell_layer_remove), M.attr.materialButtonOutlinedStyle) {
             onRemove()
         }, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { topMargin = ctx.dp(16) })
 
         val dialog = MaterialAlertDialogBuilder(ctx)
-            .setTitle(entry.label)
+            .setTitle(entry.label(ctx))
             .setView(scroll)
-            .setNegativeButton("Cancel", null)
-            .setNeutralButton("Reset", null)
-            .setPositiveButton("Apply", null)
+            .setNegativeButton(R.string.shell_cancel, null)
+            .setNeutralButton(R.string.shell_reset, null)
+            .setPositiveButton(R.string.shell_apply, null)
             .create()
         dialog.setOnShowListener {
             dialog.getButton(android.app.Dialog.BUTTON_NEUTRAL).setOnClickListener {

@@ -47,16 +47,18 @@ object Updater {
         if (!manual && now - prefs.getLong(CHECKED_AT, 0) < DAY_MS) return
         busy = true
         Thread {
-            val found = runCatching { latest() }
+            val found = runCatching { latest(activity) }
             busy = false
             if (found.isSuccess) prefs.edit().putLong(CHECKED_AT, now).apply()
             activity.runOnUiThread {
                 if (activity.isFinishing || activity.isDestroyed || !mayAsk()) return@runOnUiThread
                 val release = found.getOrNull()
                 when {
-                    found.isFailure -> if (manual) say(activity, "Could not check for updates", found.exceptionOrNull()?.message ?: "No answer from GitHub.")
+                    found.isFailure -> if (manual) say(activity, R.string.shell_update_check_failed_title,
+                        found.exceptionOrNull()?.message ?: activity.getString(R.string.shell_update_no_answer))
                     release == null || !newer(release.version, current(activity)) ->
-                        if (manual) say(activity, "You're up to date", "HyperWin ${current(activity)} is the newest version.")
+                        if (manual) say(activity, R.string.shell_update_uptodate_title,
+                            activity.getString(R.string.shell_update_uptodate_message, current(activity)))
                     !manual && release.version == prefs.getString(DECLINED, null) -> Unit
                     else -> offer(activity, release)
                 }
@@ -65,14 +67,14 @@ object Updater {
     }
 
     /** The newest full release, or null when it has no APK or a tag that is not dotted numbers. */
-    private fun latest(): Release? {
+    private fun latest(ctx: Context): Release? {
         val http = URL(LATEST).openConnection() as HttpURLConnection
         http.setRequestProperty("Accept", "application/vnd.github+json")
         http.connectTimeout = 10_000
         http.readTimeout = 10_000
         try {
             if (http.responseCode == 404) return null       // no release yet
-            if (http.responseCode != 200) error("GitHub answered ${http.responseCode}.")
+            if (http.responseCode != 200) error(ctx.getString(R.string.shell_update_github_answered, http.responseCode))
             val json = JSONObject(http.inputStream.bufferedReader().use { it.readText() })
             val version = json.getString("tag_name").removePrefix("v")
             if (parts(version) == null) return null
@@ -100,31 +102,31 @@ object Updater {
         return false
     }
 
-    private fun say(activity: Activity, title: String, message: String) {
-        MaterialAlertDialogBuilder(activity).setTitle(title).setMessage(message).setPositiveButton("OK", null).show()
+    private fun say(activity: Activity, title: Int, message: String) {
+        MaterialAlertDialogBuilder(activity).setTitle(title).setMessage(message).setPositiveButton(R.string.shell_ok, null).show()
     }
 
     private fun offer(activity: Activity, release: Release) {
         val running = AvfLaunch.machine != null
         val notes = release.notes.trim().let { if (it.length > 600) it.take(600).trimEnd() + "…" else it }
-        val warning = if (running) "Installing closes HyperWin, so Windows shuts down first." else ""
+        val warning = if (running) activity.getString(R.string.shell_update_running_warning) else ""
         MaterialAlertDialogBuilder(activity)
-            .setTitle("HyperWin ${release.version} is out")
+            .setTitle(activity.getString(R.string.shell_update_available_title, release.version))
             .setMessage(listOf(notes, warning).filter { it.isNotEmpty() }.joinToString("\n\n"))
-            .setNeutralButton("See on GitHub") { _, _ ->
+            .setNeutralButton(R.string.shell_update_see_github) { _, _ ->
                 runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release.page))) }
             }
-            .setNegativeButton("Not now") { _, _ ->
+            .setNegativeButton(R.string.shell_update_not_now) { _, _ ->
                 activity.getSharedPreferences("hyperwin", Context.MODE_PRIVATE).edit().putString(DECLINED, release.version).apply()
             }
-            .setPositiveButton(if (running) "Shut down and update" else "Update") { _, _ -> update(activity, release) }
+            .setPositiveButton(if (running) R.string.shell_update_shutdown_and_update else R.string.shell_update_action_update) { _, _ -> update(activity, release) }
             .show()
     }
 
     private fun update(activity: Activity, release: Release) {
         val progress = MaterialAlertDialogBuilder(activity)
-            .setTitle("Updating HyperWin")
-            .setMessage("Starting.")
+            .setTitle(R.string.shell_update_progress_title)
+            .setMessage(R.string.shell_update_starting)
             .setCancelable(false)
             .show()
         activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -134,24 +136,25 @@ object Updater {
             val failure = runCatching {
                 // Installing kills this process, and the virtual machine with it, so Windows must be off first.
                 if (AvfLaunch.machine != null) {
-                    step("Waiting for Windows to shut down.")
+                    step(activity.getString(R.string.shell_update_waiting_shutdown))
                     activity.runOnUiThread { (activity as? HomeScreen.Actions)?.shutDown() }
                     val deadline = System.currentTimeMillis() + 180_000
                     while (AvfLaunch.machine != null) {
-                        if (System.currentTimeMillis() > deadline) error("Windows did not shut down. Shut it down, then try again.")
+                        if (System.currentTimeMillis() > deadline) error(activity.getString(R.string.shell_update_shutdown_timeout))
                         Thread.sleep(500)
                     }
                 }
-                download(release, apk) { step("Downloading. $it%") }
-                step("Checking the download.")
+                download(activity, release, apk) { step(activity.getString(R.string.shell_update_downloading, it)) }
+                step(activity.getString(R.string.shell_update_checking))
                 verify(activity, release, apk)
-                step("Android will ask you to confirm.")
+                step(activity.getString(R.string.shell_update_confirm_hint))
                 install(activity, apk, progress)
             }.exceptionOrNull()
             apk.delete()
             if (failure != null) activity.runOnUiThread {
                 done(activity, progress)
-                if (!activity.isFinishing && !activity.isDestroyed) say(activity, "The update did not install", failure.message ?: "Something went wrong.")
+                if (!activity.isFinishing && !activity.isDestroyed) say(activity, R.string.shell_update_failed_title,
+                    failure.message ?: activity.getString(R.string.shell_something_went_wrong))
             }
         }.start()
     }
@@ -162,12 +165,12 @@ object Updater {
         if (AvfLaunch.machine == null) activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
-    private fun download(release: Release, to: File, percent: (Int) -> Unit) {
+    private fun download(ctx: Context, release: Release, to: File, percent: (Int) -> Unit) {
         val http = URL(release.apk).openConnection() as HttpURLConnection
         http.connectTimeout = 15_000
         http.readTimeout = 30_000
         try {
-            if (http.responseCode != 200) error("The download failed: GitHub answered ${http.responseCode}.")
+            if (http.responseCode != 200) error(ctx.getString(R.string.shell_update_download_failed, http.responseCode))
             http.inputStream.use { input ->
                 to.outputStream().use { output ->
                     val buffer = ByteArray(1 shl 16)
@@ -190,17 +193,17 @@ object Updater {
 
     /** Android refuses a wrong package or signature anyway; this gives a clear message before it gets that far. */
     private fun verify(ctx: Context, release: Release, apk: File) {
-        if (apk.length() != release.size) error("The download is incomplete. Try again.")
+        if (apk.length() != release.size) error(ctx.getString(R.string.shell_update_incomplete))
         val pm = ctx.packageManager
         val info = pm.getPackageArchiveInfo(apk.path, PackageManager.GET_SIGNING_CERTIFICATES)
-            ?: error("The downloaded file is not an Android app.")
-        if (info.packageName != ctx.packageName) error("The downloaded file is not HyperWin.")
+            ?: error(ctx.getString(R.string.shell_update_not_android_app))
+        if (info.packageName != ctx.packageName) error(ctx.getString(R.string.shell_update_not_hyperwin))
         fun certs(signing: android.content.pm.SigningInfo?) =
             signing?.let { if (it.hasMultipleSigners()) it.apkContentsSigners else it.signingCertificateHistory }
                 ?.toSet()
         val theirs = certs(info.signingInfo) ?: return      // some Android versions do not read it from a file
         val ours = certs(pm.getPackageInfo(ctx.packageName, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo) ?: return
-        if (theirs.intersect(ours).isEmpty()) error("The download is not signed by HyperWin, so it was not installed.")
+        if (theirs.intersect(ours).isEmpty()) error(ctx.getString(R.string.shell_update_bad_signature))
     }
 
     private fun install(activity: Activity, apk: File, progress: AlertDialog) {
@@ -231,7 +234,7 @@ object Updater {
                             done(activity, progress)
                             val why = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
                             if (status != PackageInstaller.STATUS_FAILURE_ABORTED && !activity.isFinishing && !activity.isDestroyed)
-                                say(activity, "The update did not install", why ?: "Android refused it.")
+                                say(activity, R.string.shell_update_failed_title, why ?: activity.getString(R.string.shell_update_android_refused))
                         }
                     }
                     runCatching { app.unregisterReceiver(this) }

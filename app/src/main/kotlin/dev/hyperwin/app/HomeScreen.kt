@@ -46,10 +46,10 @@ class HomeScreen(
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
     private val specs = Ui.text(ctx, M.attr.textAppearanceBodyMedium, M.attr.colorOnSurfaceVariant)
-    private val primary: MaterialButton = Ui.button(ctx, "Start Windows", icon = R.drawable.ic_play) { actions.startOrReturn() }
-    private val shutDown: MaterialButton = Ui.button(ctx, "Shut down", M.attr.materialButtonOutlinedStyle, R.drawable.ic_power) { actions.shutDown() }
+    private val primary: MaterialButton = Ui.button(ctx, ctx.getString(R.string.home_start_windows), icon = R.drawable.ic_play) { actions.startOrReturn() }
+    private val shutDown: MaterialButton = Ui.button(ctx, ctx.getString(R.string.home_shut_down), M.attr.materialButtonOutlinedStyle, R.drawable.ic_power) { actions.shutDown() }
     private val restartNote = Ui.text(ctx, M.attr.textAppearanceBodySmall, M.attr.colorOnSurfaceVariant,
-        "Cores and memory apply the next time Windows starts. Screen size changes at once with the HyperWin screen driver, otherwise at the next start.")
+        ctx.getString(R.string.home_restart_note))
     private val settings = Ui.column(ctx)
 
     val view: View = LinearLayout(ctx).apply {
@@ -77,9 +77,9 @@ class HomeScreen(
     /** Rebuilds the settings for the active machine and the VM's state. */
     fun refresh(running: Boolean, statusText: String) {
         val machine = Machine.active(ctx)
-        title.text = machine?.name ?: "Windows"
+        title.text = machine?.name ?: ctx.getString(R.string.home_windows)
         status.text = statusText
-        primary.text = if (running) "Return to Windows" else "Start Windows"
+        primary.text = if (running) ctx.getString(R.string.home_return_to_windows) else ctx.getString(R.string.home_start_windows)
         primary.isEnabled = machine?.prepared == true
         shutDown.visibility = if (running) View.VISIBLE else View.GONE
         settings.removeAllViews()
@@ -167,59 +167,70 @@ class HomeScreen(
     }
 
     private fun sectionToggleLabel(title: String, expanded: Boolean) =
-        if (expanded) "Show fewer ${title.lowercase()} settings" else "Show more ${title.lowercase()} settings"
+        ctx.getString(
+            if (expanded) R.string.home_show_fewer_settings else R.string.home_show_more_settings,
+            title.lowercase(),
+        )
 
     private fun <T : View> T.keepVisibleWhenCollapsed(): T = apply { tag = liveOptionTag }
 
     private fun showSpecs(machine: Machine) {
         val hostCores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
         val count = machine.cpuCount.coerceIn(1, hostCores)
-        val cores = if (count == 1) "1 core" else "$count cores"
-        specs.text = "${machine.screenSize.replace("x", " × ")}  ·  $cores  ·  ${gb(machine.memoryMb)} memory"
+        val cores = if (count == 1) ctx.getString(R.string.home_core_one) else ctx.getString(R.string.home_core_count, count)
+        specs.text = ctx.getString(
+            R.string.home_specs_line,
+            machine.screenSize.replace("x", " × "),
+            cores,
+            gb(machine.memoryMb),
+        )
     }
 
     private fun gb(mb: Int) = if (mb % 1024 == 0) "${mb / 1024} GB" else "%.1f GB".format(mb / 1024f)
 
     private fun display(machine: Machine): View {
         lateinit var row: LinearLayout
-        row = Ui.row(ctx, "Aspect ratio", sizeLabel(machine), Ui.chevron(ctx)) {
+        row = Ui.row(ctx, ctx.getString(R.string.home_aspect_ratio), sizeLabel(machine), Ui.chevron(ctx)) {
             val shapes = AvfPlan.SHAPES
             MaterialAlertDialogBuilder(ctx)
-                .setTitle("Windows screen shape")
+                .setTitle(ctx.getString(R.string.home_windows_screen_shape))
                 .setSingleChoiceItems(shapes.map { shapeName(it) }.toTypedArray(), shapes.indexOf(machine.shape())) { dialog, which ->
                     if (AvfLaunch.setShape(ctx, machine, shapes[which])) actions.onScreenSizeChanged()
                     row.setSummary(sizeLabel(machine))
                     showSpecs(machine)
                     dialog.dismiss()
                 }
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(ctx.getString(R.string.home_cancel), null)
                 .show()
         }.keepVisibleWhenCollapsed()
-        val vsync = Ui.switchRow(ctx, "Limit to screen refresh",
-            "Fullscreen games draw one frame per refresh of the phone's screen. Smoother and cooler. Off: games choose, and may draw frames nobody sees.",
+        val vsync = Ui.switchRow(ctx, ctx.getString(R.string.home_limit_to_screen_refresh),
+            ctx.getString(R.string.home_limit_to_screen_refresh_summary),
             HwGpu.vsync(ctx)) { on -> HwGpu.setVsync(ctx, on) }.keepVisibleWhenCollapsed()
-        val cool = Ui.switchRow(ctx, "Keep the phone cool",
-            "When the phone gets hot, the screen drops to 60 Hz until it cools down. Windows keeps the rate it started with until it restarts. Off: it only says so.",
+        val cool = Ui.switchRow(ctx, ctx.getString(R.string.home_keep_phone_cool),
+            ctx.getString(R.string.home_keep_phone_cool_summary),
             prefs.getBoolean(GameSettings.KEEP_COOL, true)) { on ->
             prefs.edit().putBoolean(GameSettings.KEEP_COOL, on).apply()
             GameSettings.onChange?.invoke()
         }.keepVisibleWhenCollapsed()
-        val fast = Ui.switchRow(ctx, "Use the fastest cores for games",
-            "Pins Windows' frame thread to the fastest CPU core and DXVK/driver graphics workers to middle cores. Can help when the phone is limiting, but uses more power. Pauses while hot or in Battery mode. Works at once.",
+        val fast = Ui.switchRow(ctx, ctx.getString(R.string.home_fastest_cores),
+            ctx.getString(R.string.home_fastest_cores_summary),
             HwGpu.fastCores(ctx)) { on -> HwGpu.setFastCores(ctx, on) }.keepVisibleWhenCollapsed()
-        val fastSubmit = Ui.switchRow(ctx, "Pin Vulkan/DXVK submit thread to fastest core (experimental)",
-            "Pins the host Vulkan service thread and DXVK's GPU-submit worker to the fastest detected CPU core. May help CPU-limited games, but can use more power. Pauses while hot or in Battery mode. Off by default.",
+        val fastSubmit = Ui.switchRow(ctx, ctx.getString(R.string.home_fast_submit_core),
+            ctx.getString(R.string.home_fast_submit_core_summary),
             HwGpu.fastSubmitCore(ctx)) { on -> HwGpu.setFastSubmitCore(ctx, on) }.keepVisibleWhenCollapsed()
-        return Ui.section(ctx, "Display", row, vsync, cool, fast, fastSubmit)
+        return Ui.section(ctx, ctx.getString(R.string.home_section_display), row, vsync, cool, fast, fastSubmit)
     }
 
     private fun sizeLabel(machine: Machine) =
-        "${shapeName(machine.shape())}  ·  ${machine.screenSize.replace("x", " × ")}\n" +
-            "Pick other sizes in Windows' display settings. A new shape takes effect in Windows within a second."
+        ctx.getString(
+            R.string.home_size_label,
+            shapeName(machine.shape()),
+            machine.screenSize.replace("x", " × "),
+        )
 
     private fun shapeName(aspect: String) = if (aspect == "phone") AvfPlan.nativeScreen().let { (w, h) ->
         val g = gcd(w, h)
-        "This phone (${w / g}:${h / g})"
+        ctx.getString(R.string.home_this_phone_ratio, w / g, h / g)
     } else aspect
 
     private tailrec fun gcd(a: Int, b: Int): Int = if (b == 0) a else gcd(b, a % b)
@@ -239,21 +250,21 @@ class HomeScreen(
             if (signature() == applied) return
             applied = signature()
             HwGpu.restartGames()
-            if (HwGpu.running) setStatus("Games now use ${HwGpu.describe(ctx)}. Restart games using the GPU stack; the desktop stays on the phone's driver.")
+            if (HwGpu.running) setStatus(ctx.getString(R.string.home_status_games_use, HwGpu.describe(ctx)))
         }
         val box = stackEditor(list, ::apply)
-        val general = Ui.section(ctx, "Default",
+        val general = Ui.section(ctx, ctx.getString(R.string.home_section_default),
             Ui.text(ctx, M.attr.textAppearanceBodyMedium, M.attr.colorOnSurfaceVariant,
-                "Programs use these settings unless you configure them individually."),
+                ctx.getString(R.string.home_default_intro)),
             openGlBackend(),
             Ui.text(ctx, M.attr.textAppearanceBodySmall, M.attr.colorOnSurfaceVariant,
-                "Default Vulkan layers and driver for games. Layers run top first; drag to reorder."),
+                ctx.getString(R.string.home_default_vulkan_summary)),
             box,
-            Ui.row(ctx, "Add a layer or driver", "Add a Vulkan layer or driver from a file.", Ui.chevron(ctx)) {
+            Ui.row(ctx, ctx.getString(R.string.home_add_layer_or_driver), ctx.getString(R.string.home_add_layer_or_driver_summary), Ui.chevron(ctx)) {
                 actions.importDriver()
             },
             direct3d(),
-            Ui.row(ctx, "Add a DXVK file", "Add a DXVK build for HyperWin.", Ui.chevron(ctx)) {
+            Ui.row(ctx, ctx.getString(R.string.home_add_dxvk_file), ctx.getString(R.string.home_add_dxvk_file_summary), Ui.chevron(ctx)) {
                 actions.importDxvk()
             },
         ).apply {
@@ -263,17 +274,18 @@ class HomeScreen(
             card.setCardBackgroundColor(themeColor(M.attr.colorSurfaceContainerHigh))
             fun updateExpanded() {
                 card.visibility = if (generalExpanded) View.VISIBLE else View.GONE
-                header.text = if (generalExpanded) "Default  ▾" else "Default  ▸"
-                header.contentDescription = if (generalExpanded) "Default, expanded" else "Default, collapsed"
+                header.text = ctx.getString(R.string.home_section_default) + if (generalExpanded) "  ▾" else "  ▸"
+                header.contentDescription = ctx.getString(
+                    if (generalExpanded) R.string.home_default_expanded else R.string.home_default_collapsed)
             }
             header.isClickable = true
             header.isFocusable = true
             header.setOnClickListener { generalExpanded = !generalExpanded; updateExpanded() }
             updateExpanded()
         }
-        return Ui.section(ctx, "Graphics",
+        return Ui.section(ctx, ctx.getString(R.string.home_section_graphics),
             general,
-            Ui.row(ctx, "Per App", "Desktop environment and programs with shader caches", Ui.chevron(ctx)) {
+            Ui.row(ctx, ctx.getString(R.string.home_per_app), ctx.getString(R.string.home_per_app_summary), Ui.chevron(ctx)) {
                 showPerAppGraphics()
             },
             shaderCacheRow(),
@@ -290,10 +302,16 @@ class HomeScreen(
 
         fun removeEntry(e: HwGpu.Entry, layer: HwGpu.Layer?) {
             MaterialAlertDialogBuilder(ctx)
-                .setTitle(if (layer != null && e.builtIn) "Use the app's own ${e.label}?" else "Remove ${e.label}?")
-                .setMessage("You can add it again from its file later.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton(if (layer != null && e.builtIn) "Use the app's own" else "Remove") { _, _ ->
+                .setTitle(
+                    if (layer != null && e.builtIn) ctx.getString(R.string.home_use_app_own_x_question, e.label(ctx))
+                    else ctx.getString(R.string.home_remove_x_question, e.label(ctx))
+                )
+                .setMessage(ctx.getString(R.string.home_can_add_again))
+                .setNegativeButton(ctx.getString(R.string.home_cancel), null)
+                .setPositiveButton(
+                    if (layer != null && e.builtIn) ctx.getString(R.string.home_use_app_own)
+                    else ctx.getString(R.string.home_remove)
+                ) { _, _ ->
                     if (layer != null) HwGpu.removeLayer(ctx, layer.library) else HwGpu.deleteDriver(ctx, e.id)
                     // Keep this list's order and switches; only drop what is gone.
                     val known = HwGpu.stack(ctx).associateBy { it.id }
@@ -317,29 +335,33 @@ class HomeScreen(
             addView(ImageView(ctx).apply {
                 setImageResource(R.drawable.ic_drag)
                 imageTintList = ColorStateList.valueOf(themeColor(M.attr.colorOnSurfaceVariant))
-                contentDescription = "Drag ${e.label} up or down"
+                contentDescription = ctx.getString(R.string.home_drag_x_up_down, e.label(ctx))
                 setPadding(ctx.dp(12), ctx.dp(12), ctx.dp(12), ctx.dp(12))
                 setOnTouchListener(dragHandle(row, box, list) { changed() })
             }, LinearLayout.LayoutParams(ctx.dp(48), ctx.dp(48)))
             val layer = HwGpu.layerFor(ctx, e)
             val manifest = if (e.isLayer) LayerSettings.manifest(ctx, e) else null
-            val label = if (layer != null && e.builtIn) "${e.label} (added file)" else e.label
+            val label = if (layer != null && e.builtIn) ctx.getString(R.string.home_label_added_file, e.label(ctx)) else e.label(ctx)
             val summary = when {
-                layer != null -> "${layer.name} ${layer.version}".trim() + ", sha1 ${layer.sha1.take(12)}. " +
-                    if (e.builtIn) "Used instead of the app's own." else "A layer added from a file."
-                e.id == "vortek" -> "Winlator's Vulkan compatibility layer. DXVK and vkd3d-proton need it on Mali and some other GPUs. Includes BC texture decoding."
-                e.id == "bcn" -> "Decodes compressed BC textures the driver lacks."
-                e.id == "fsr1" -> "AMD FSR 1.0. Sharpens games, full screen or in many windows, as they are scaled up to the screen. A lower resolution in the game is faster."
-                e.id == "malivk" -> "MaliVK, as built into the app."
-                e.id == HwGpu.PHONE -> "This phone's own driver."
-                else -> "A driver added from a file."
+                layer != null -> ctx.getString(
+                    if (e.builtIn) R.string.home_layer_summary_builtin else R.string.home_layer_summary_added,
+                    "${layer.name} ${layer.version}".trim(),
+                    layer.sha1.take(12),
+                )
+                e.id == "vortek" -> ctx.getString(R.string.home_layer_vortek_summary)
+                e.id == "bcn" -> ctx.getString(R.string.home_layer_bcn_summary)
+                e.id == "fsr1" -> ctx.getString(R.string.home_layer_fsr1_summary)
+                e.id == "malivk" -> ctx.getString(R.string.home_layer_malivk_summary)
+                e.id == HwGpu.PHONE -> ctx.getString(R.string.home_layer_phone_summary)
+                else -> ctx.getString(R.string.home_layer_added_driver_summary)
             }
             addView(Ui.column(ctx,
                 Ui.text(ctx, M.attr.textAppearanceBodyLarge, value = label),
-                Ui.text(ctx, M.attr.textAppearanceBodyMedium, M.attr.colorOnSurfaceVariant, (if (e.isLayer) "Layer. " else "Driver. ") + summary),
+                Ui.text(ctx, M.attr.textAppearanceBodyMedium, M.attr.colorOnSurfaceVariant,
+                    ctx.getString(if (e.isLayer) R.string.home_kind_layer else R.string.home_kind_driver) + summary),
             ), LinearLayout.LayoutParams(0, Ui.WRAP, 1f).apply { marginStart = ctx.dp(4); marginEnd = ctx.dp(8) })
             val action = if (manifest?.settings?.any { it.view != "HIDDEN" } == true) {
-                Ui.iconButton(ctx, R.drawable.ic_build, "Configure ${e.label}") {
+                Ui.iconButton(ctx, R.drawable.ic_build, ctx.getString(R.string.home_configure_x, e.label(ctx))) {
                     LayerSettingsDialog.show(
                         ctx, e, manifest, LayerSettings.values(ctx, e, manifest),
                         AvfLaunch.machine != null && !HwGpu.isLiveFsr(ctx, e),
@@ -348,7 +370,7 @@ class HomeScreen(
                             if (HwGpu.isLiveFsr(ctx, e)) HwGpu.writeFsrLive(ctx)
                             else if (changedValues && e.on) {
                                 HwGpu.restartGames()
-                                if (HwGpu.running) setStatus("${e.label} settings applied. Games using the GPU stack were restarted; the desktop stays running.")
+                                if (HwGpu.running) setStatus(ctx.getString(R.string.home_status_settings_applied, e.label(ctx)))
                             }
                         },
                         onRemove = if (layer != null) ({ removeEntry(e, layer) }) else null,
@@ -357,7 +379,7 @@ class HomeScreen(
             } else if (e.builtIn && layer == null) {
                 View(ctx)
             } else {
-                Ui.iconButton(ctx, R.drawable.ic_close, "Remove $label") { removeEntry(e, layer) }
+                Ui.iconButton(ctx, R.drawable.ic_close, ctx.getString(R.string.home_remove_x, label)) { removeEntry(e, layer) }
             }
             addView(action, LinearLayout.LayoutParams(ctx.dp(48), ctx.dp(48)))
             addView(Ui.switch(ctx, e.on) { on ->
@@ -370,7 +392,7 @@ class HomeScreen(
                 }
                 post { render() }
                 changed()
-            }.apply { contentDescription = "${e.label} on" })
+            }.apply { contentDescription = ctx.getString(R.string.home_x_on, e.label(ctx)) })
         }
         render = {
             box.removeAllViews()
@@ -392,16 +414,19 @@ class HomeScreen(
             if (backend == HwGpu.openGlBackend(ctx)) return@segmented
             HwGpu.setOpenGlBackend(ctx, backend)
             if (HwGpu.running) {
-                setStatus("Phone OpenGL backend set to ${if (backend == HwGpu.OPENGL_GLADIO) "Gladio (GLES)" else "Zink (Vulkan)"} with no Windows changes. Restart OpenGL apps to use it; the desktop is unchanged.")
+                setStatus(ctx.getString(
+                    R.string.home_status_opengl_backend,
+                    if (backend == HwGpu.OPENGL_GLADIO) "Gladio (GLES)" else "Zink (Vulkan)",
+                ))
             }
         }
         return LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             minimumHeight = ctx.dp(64)
             setPadding(ctx.dp(20), ctx.dp(10), ctx.dp(16), ctx.dp(10))
-            addView(Ui.text(ctx, M.attr.textAppearanceBodyLarge, value = "OpenGL renderer"))
+            addView(Ui.text(ctx, M.attr.textAppearanceBodyLarge, value = ctx.getString(R.string.home_opengl_renderer)))
             addView(Ui.text(ctx, M.attr.textAppearanceBodyMedium, M.attr.colorOnSurfaceVariant,
-                "Windows uses HyperWin's single OpenGL ICD while the phone runs either Zink over Vulkan or Gladio over GLES. Switch cleanly on the phone; restart OpenGL apps to apply."))
+                ctx.getString(R.string.home_opengl_renderer_summary)))
             addView(picker, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { topMargin = ctx.dp(10) })
         }
     }
@@ -423,7 +448,7 @@ class HomeScreen(
         dxvkRows(box, HwGpu.dxvkChoice(ctx)) { d ->
             HwGpu.useDxvk(ctx, d.id)
             HwGpu.restartGames()
-            if (HwGpu.running) setStatus("Games now use ${d.name}. Desktop settings are unchanged.")
+            if (HwGpu.running) setStatus(ctx.getString(R.string.home_status_games_dxvk_unchanged, d.name))
         }
     }
 
@@ -438,21 +463,21 @@ class HomeScreen(
                 minimumHeight = ctx.dp(64)
                 setPadding(ctx.dp(20), ctx.dp(6), ctx.dp(8), ctx.dp(6))
                 addView(Ui.column(ctx,
-                    Ui.text(ctx, M.attr.textAppearanceBodyLarge, value = "Games: ${d.name}"),
+                    Ui.text(ctx, M.attr.textAppearanceBodyLarge, value = ctx.getString(R.string.home_games_dxvk, d.name)),
                     Ui.text(ctx, M.attr.textAppearanceBodyMedium, M.attr.colorOnSurfaceVariant,
-                        if (d.builtIn) "Default for games (built in)." else "Added from a file. Only affects games."),
+                        if (d.builtIn) ctx.getString(R.string.home_dxvk_default_summary) else ctx.getString(R.string.home_dxvk_added_summary)),
                 ), LinearLayout.LayoutParams(0, Ui.WRAP, 1f).apply { marginEnd = ctx.dp(8) })
                 addView(Ui.switch(ctx, d.id == choice) { on ->
                     if (on && d.id != choice) { choice = d.id; pick(d) }
                     post { dxvkRows(box, choice, pick) }
-                }.apply { contentDescription = "Games ${d.name} on" })
+                }.apply { contentDescription = ctx.getString(R.string.home_games_dxvk_on, d.name) })
                 if (d.builtIn) addView(View(ctx), LinearLayout.LayoutParams(ctx.dp(48), ctx.dp(48)))
-                else addView(Ui.iconButton(ctx, R.drawable.ic_close, "Remove ${d.name}") {
+                else addView(Ui.iconButton(ctx, R.drawable.ic_close, ctx.getString(R.string.home_remove_x, d.name)) {
                     MaterialAlertDialogBuilder(ctx)
-                        .setTitle("Remove ${d.name}?")
-                        .setMessage("You can add it again from its file later.")
-                        .setNegativeButton("Cancel", null)
-                        .setPositiveButton("Remove") { _, _ ->
+                        .setTitle(ctx.getString(R.string.home_remove_x_question, d.name))
+                        .setMessage(ctx.getString(R.string.home_can_add_again))
+                        .setNegativeButton(ctx.getString(R.string.home_cancel), null)
+                        .setPositiveButton(ctx.getString(R.string.home_remove)) { _, _ ->
                             if (d.id == HwGpu.dxvkChoice(ctx)) HwGpu.restartGames()
                             HwGpu.deleteDxvk(ctx, d.id)
                             if (d.id == choice) choice = HwGpu.dxvkChoice(ctx)
@@ -469,10 +494,10 @@ class HomeScreen(
             orientation = LinearLayout.VERTICAL
             setPadding(ctx.dp(8), ctx.dp(4), ctx.dp(8), ctx.dp(4))
         }
-        val dialog = MaterialAlertDialogBuilder(ctx).setTitle("Per App")
+        val dialog = MaterialAlertDialogBuilder(ctx).setTitle(R.string.home_per_app)
             .setView(ScrollView(ctx).apply { addView(content) })
-            .setNegativeButton("Close", null).create()
-        content.addView(Ui.row(ctx, "Desktop environment", "DXVK, Vulkan layers, and shared cache", Ui.chevron(ctx)) {
+            .setNegativeButton(R.string.home_close, null).create()
+        content.addView(Ui.row(ctx, ctx.getString(R.string.home_desktop_environment), ctx.getString(R.string.home_desktop_environment_summary), Ui.chevron(ctx)) {
             dialog.dismiss()
             showDesktopGraphics()
         })
@@ -480,11 +505,11 @@ class HomeScreen(
             LinearLayout.LayoutParams(Ui.MATCH, ctx.dp(1)))
         val programs = HwGpu.shaderCacheEntries(ctx).filterNot { it.shared }
         if (programs.isEmpty()) content.addView(Ui.text(ctx, M.attr.textAppearanceBodyMedium,
-            M.attr.colorOnSurfaceVariant, "Programs appear here after they create a shader cache.").apply {
+            M.attr.colorOnSurfaceVariant, ctx.getString(R.string.home_per_app_empty)).apply {
             setPadding(ctx.dp(20), ctx.dp(16), ctx.dp(20), ctx.dp(16))
         })
         programs.forEach { entry ->
-            content.addView(Ui.row(ctx, entry.name, "Shader cache · ${cacheSizeLabel(entry.bytes)}", Ui.chevron(ctx)) {
+            content.addView(Ui.row(ctx, entry.name, ctx.getString(R.string.home_shader_cache_subtitle, cacheSizeLabel(entry.bytes)), Ui.chevron(ctx)) {
                 dialog.dismiss()
                 showProgramGraphics(entry)
             })
@@ -518,15 +543,15 @@ class HomeScreen(
             setPadding(ctx.dp(8), ctx.dp(8), ctx.dp(8), ctx.dp(8))
         }
         content.addView(Ui.text(ctx, M.attr.textAppearanceBodyMedium, M.attr.colorOnSurfaceVariant,
-            if (running) "Shut Windows down before changing per-app graphics settings."
-            else "Choose which settings this program uses. Changes apply when Windows starts."))
+            if (running) ctx.getString(R.string.home_per_app_running)
+            else ctx.getString(R.string.home_per_app_intro)))
         lateinit var dialog: androidx.appcompat.app.AlertDialog
         // Same controls as Default, each part behind its own "Use default" switch.
         val list = (settings.stack ?: HwGpu.stack(ctx)).toMutableList()
         var useDefaultStack = settings.stack == null
         val stackBox = stackEditor(list) {}
-        content.addView(Ui.switchRow(ctx, "Use default Vulkan layers and driver",
-            "Off: this program uses its own. Layers run top first; drag to reorder.", useDefaultStack) { on ->
+        content.addView(Ui.switchRow(ctx, ctx.getString(R.string.home_use_default_vulkan),
+            ctx.getString(R.string.home_use_default_vulkan_summary), useDefaultStack) { on ->
             useDefaultStack = on
             setEnabledDeep(stackBox, !on)
         })
@@ -537,7 +562,7 @@ class HomeScreen(
         fun current() = HwGpu.ProgramGraphics(
             if (useDefaultDxvk) null else dxvk ?: HwGpu.dxvkChoice(ctx),
             if (useDefaultStack) null else list.toList())
-        content.addView(Ui.row(ctx, "Add a layer or driver", "Add a Vulkan layer or driver from a file.", Ui.chevron(ctx)) {
+        content.addView(Ui.row(ctx, ctx.getString(R.string.home_add_layer_or_driver), ctx.getString(R.string.home_add_layer_or_driver_summary), Ui.chevron(ctx)) {
             val d = current()
             dialog.dismiss()
             actions.importDriver { id ->
@@ -550,26 +575,28 @@ class HomeScreen(
         useDefaultDxvk = dxvk == null
         val dxvkBox = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         dxvkRows(dxvkBox, dxvk ?: HwGpu.dxvkChoice(ctx)) { dxvk = it.id }
-        content.addView(Ui.switchRow(ctx, "Use default DXVK", "Default: ${HwGpu.dxvkName(ctx)}.", useDefaultDxvk) { on ->
+        content.addView(Ui.switchRow(ctx, ctx.getString(R.string.home_use_default_dxvk),
+            ctx.getString(R.string.home_use_default_dxvk_summary, HwGpu.dxvkName(ctx)), useDefaultDxvk) { on ->
             useDefaultDxvk = on
             setEnabledDeep(dxvkBox, !on)
         })
         content.addView(dxvkBox)
         setEnabledDeep(dxvkBox, !useDefaultDxvk)
-        content.addView(Ui.row(ctx, "Add a DXVK file", "Add a DXVK build for HyperWin.", Ui.chevron(ctx)) {
+        content.addView(Ui.row(ctx, ctx.getString(R.string.home_add_dxvk_file), ctx.getString(R.string.home_add_dxvk_file_summary), Ui.chevron(ctx)) {
             val d = current()
             dialog.dismiss()
             actions.importDxvk { id -> showProgramGraphics(entry, if (id != null) d.copy(dxvk = id) else d) }
         })
         content.addView(Ui.text(ctx, M.attr.textAppearanceBodyMedium, M.attr.colorOnSurfaceVariant,
-            "Shader cache: ${cacheSizeLabel(entry.bytes)}" + if (running) " · Shut Windows down before deleting it." else "").apply {
+            ctx.getString(R.string.home_shader_cache_size_line, cacheSizeLabel(entry.bytes)) +
+                if (running) ctx.getString(R.string.home_shader_cache_delete_running) else "").apply {
                 setPadding(0, ctx.dp(12), 0, ctx.dp(8))
             })
         dialog = MaterialAlertDialogBuilder(ctx).setTitle(entry.name)
             .setView(ScrollView(ctx).apply { addView(content) })
-            .setNegativeButton("Back") { _, _ -> showPerAppGraphics() }
-            .setNeutralButton("Delete cache", null)
-            .setPositiveButton("Save", null).create()
+            .setNegativeButton(ctx.getString(R.string.shell_back)) { _, _ -> showPerAppGraphics() }
+            .setNeutralButton(ctx.getString(R.string.home_delete_cache), null)
+            .setPositiveButton(ctx.getString(R.string.shell_save), null).create()
         dialog.setOnShowListener {
             dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).apply {
                 isEnabled = !running
@@ -579,9 +606,9 @@ class HomeScreen(
                         .map { HwGpu.programGraphics(ctx, it) }.toMutableSet()
                     if (choice.dxvk != null || choice.stack != null) choices.add(choice)
                     if (choices.size > HwGpu.MAX_APP_RENDERERS) {
-                        MaterialAlertDialogBuilder(ctx).setTitle("Too many distinct graphics configurations")
-                            .setMessage("Choose settings used by another program or return another program to the defaults.")
-                            .setPositiveButton("OK", null).show()
+                        MaterialAlertDialogBuilder(ctx).setTitle(R.string.home_too_many_configs_title)
+                            .setMessage(R.string.home_too_many_configs_message)
+                            .setPositiveButton(R.string.shell_ok, null).show()
                     } else {
                         HwGpu.setProgramGraphics(ctx, entry.id, choice)
                         dialog.dismiss()
@@ -592,11 +619,11 @@ class HomeScreen(
             dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEUTRAL).apply {
                 isEnabled = !running
                 setOnClickListener {
-                    MaterialAlertDialogBuilder(ctx).setTitle("Delete ${entry.name} cache?")
-                        .setMessage("The program will compile its shaders again when needed.")
-                        .setNegativeButton("Cancel", null)
-                        .setPositiveButton("Delete") { _, _ ->
-                            if (!HwGpu.deleteShaderCache(ctx, entry.id)) setStatus("Could not delete the shader cache.")
+                    MaterialAlertDialogBuilder(ctx).setTitle(ctx.getString(R.string.home_delete_x_cache_question, entry.name))
+                        .setMessage(ctx.getString(R.string.home_delete_program_cache_message))
+                        .setNegativeButton(ctx.getString(R.string.home_cancel), null)
+                        .setPositiveButton(ctx.getString(R.string.home_delete)) { _, _ ->
+                            if (!HwGpu.deleteShaderCache(ctx, entry.id)) setStatus(ctx.getString(R.string.home_shader_cache_delete_failed))
                             dialog.dismiss()
                             showPerAppGraphics()
                         }.show()
@@ -615,11 +642,11 @@ class HomeScreen(
             setPadding(ctx.dp(8), ctx.dp(8), ctx.dp(8), ctx.dp(8))
         }
         content.addView(Ui.text(ctx, M.attr.textAppearanceBodyMedium, M.attr.colorOnSurfaceVariant,
-            "Changes apply the next time Windows starts. Layers run top first; drag to reorder."))
+            ctx.getString(R.string.home_desktop_intro)))
         val list = (draftStack ?: HwGpu.desktopStack(ctx)).filter { it.id != "fsr1" }.toMutableList()
         content.addView(stackEditor(list) {})
         var dxvk = draftDxvk ?: HwGpu.desktopDxvk(ctx)
-        content.addView(Ui.row(ctx, "Add a layer or driver", "Add a Vulkan layer or driver from a file.", Ui.chevron(ctx)) {
+        content.addView(Ui.row(ctx, ctx.getString(R.string.home_add_layer_or_driver), ctx.getString(R.string.home_add_layer_or_driver_summary), Ui.chevron(ctx)) {
             val d = list.toList()
             desktopDialog?.dismiss()
             actions.importDriver { id ->
@@ -631,7 +658,7 @@ class HomeScreen(
         val dxvkBox = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         dxvkRows(dxvkBox, dxvk) { dxvk = it.id }
         content.addView(dxvkBox)
-        content.addView(Ui.row(ctx, "Add a DXVK file", "Add a DXVK build for HyperWin.", Ui.chevron(ctx)) {
+        content.addView(Ui.row(ctx, ctx.getString(R.string.home_add_dxvk_file), ctx.getString(R.string.home_add_dxvk_file_summary), Ui.chevron(ctx)) {
             val d = list.toList()
             desktopDialog?.dismiss()
             actions.importDxvk { id -> showDesktopGraphics(d, id ?: dxvk) }
@@ -641,16 +668,18 @@ class HomeScreen(
             HwGpu.setDesktopStack(ctx, list)
         }
         val shared = HwGpu.shaderCacheEntries(ctx).firstOrNull { it.shared }
-        val cache = Ui.row(ctx, "Shared shader cache", shared?.let { "${cacheSizeLabel(it.bytes)} · includes programs without a known path" } ?: "Empty")
-        val delete = Ui.button(ctx, "Delete", M.attr.borderlessButtonStyle) {
-            MaterialAlertDialogBuilder(ctx).setTitle("Delete shared shader cache?")
-                .setMessage("Shaders in the shared cache will be compiled again when needed.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Delete") { _, _ ->
+        val cache = Ui.row(ctx, ctx.getString(R.string.home_shared_shader_cache),
+            shared?.let { ctx.getString(R.string.home_shared_cache_detail, cacheSizeLabel(it.bytes)) }
+                ?: ctx.getString(R.string.home_shared_cache_empty))
+        val delete = Ui.button(ctx, ctx.getString(R.string.home_delete), M.attr.borderlessButtonStyle) {
+            MaterialAlertDialogBuilder(ctx).setTitle(R.string.home_shared_cache_delete_question)
+                .setMessage(R.string.home_shared_cache_delete_message)
+                .setNegativeButton(R.string.home_cancel, null)
+                .setPositiveButton(R.string.home_delete) { _, _ ->
                     if (HwGpu.deleteShaderCache(ctx, "shared")) {
-                        cache.setSummary("Empty")
+                        cache.setSummary(ctx.getString(R.string.home_shared_cache_empty))
                         cache.findViewWithTag<View>("deleteSharedCache")?.isEnabled = false
-                    } else setStatus("Could not delete the shared shader cache.")
+                    } else setStatus(ctx.getString(R.string.home_shared_cache_delete_failed))
                 }.show()
         }.apply {
             tag = "deleteSharedCache"
@@ -659,22 +688,22 @@ class HomeScreen(
         cache.addView(delete)
         content.addView(cache)
         if (AvfLaunch.machine != null) content.addView(Ui.text(ctx, M.attr.textAppearanceBodySmall,
-            M.attr.colorOnSurfaceVariant, "Shut Windows down before deleting the shared cache."))
+            M.attr.colorOnSurfaceVariant, ctx.getString(R.string.home_shared_cache_running)))
         val scroll = ScrollView(ctx).apply { addView(content) }
-        desktopDialog = MaterialAlertDialogBuilder(ctx).setTitle("Desktop environment")
-            .setView(scroll).setNegativeButton("Cancel", null)
-            .setPositiveButton("Save") { _, _ ->
+        desktopDialog = MaterialAlertDialogBuilder(ctx).setTitle(R.string.home_desktop_environment)
+            .setView(scroll).setNegativeButton(R.string.home_cancel, null)
+            .setPositiveButton(R.string.shell_save) { _, _ ->
                 saveSelections()
-                if (AvfLaunch.machine != null) setStatus("Desktop graphics settings will apply the next time Windows starts.")
+                if (AvfLaunch.machine != null) setStatus(ctx.getString(R.string.home_desktop_graphics_applied))
             }.show()
     }
 
     /** Compiled shader caches, listed by game and deletable individually when Windows is off. */
     private fun shaderCacheRow(): View {
-        fun summary() = HwGpu.shaderCacheSummary(ctx) ?: "Empty. Games build their shader cache as they play."
+        fun summary() = HwGpu.shaderCacheSummary(ctx) ?: ctx.getString(R.string.home_shader_cache_empty)
         lateinit var row: LinearLayout
-        val manage = Ui.button(ctx, "Manage", M.attr.borderlessButtonStyle) { showShaderCacheDialog(row) }
-        row = Ui.row(ctx, "Shader cache", summary(), manage)
+        val manage = Ui.button(ctx, ctx.getString(R.string.home_manage), M.attr.borderlessButtonStyle) { showShaderCacheDialog(row) }
+        row = Ui.row(ctx, ctx.getString(R.string.home_shader_cache), summary(), manage)
         return row
     }
 
@@ -688,16 +717,17 @@ class HomeScreen(
         }
         content.addView(Ui.text(
             ctx, M.attr.textAppearanceBodyMedium, M.attr.colorOnSurfaceVariant,
-            if (windowsRunning) "Shut Windows down before deleting a cache; the renderer may still write to it."
-            else "Each game has its own cache. Shared is used when Windows has not reported a program path."
+            if (windowsRunning) ctx.getString(R.string.home_shader_cache_windows_running)
+            else ctx.getString(R.string.home_shader_cache_info)
         ).apply { setPadding(ctx.dp(16), ctx.dp(12), ctx.dp(16), ctx.dp(12)) })
 
         if (entries.isEmpty()) {
             content.addView(Ui.text(ctx, M.attr.textAppearanceBodyMedium, M.attr.colorOnSurfaceVariant,
-                "No compiled shader caches yet.").apply {
+                ctx.getString(R.string.home_shader_cache_none)).apply {
                 setPadding(ctx.dp(16), ctx.dp(18), ctx.dp(16), ctx.dp(18))
             })
         } else entries.forEachIndexed { index, entry ->
+            val name = if (entry.shared) ctx.getString(R.string.home_shared) else entry.name
             val item = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -711,23 +741,23 @@ class HomeScreen(
             }
             item.addView(icon, LinearLayout.LayoutParams(ctx.dp(32), ctx.dp(32)).apply { marginEnd = ctx.dp(12) })
             val labels = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-            labels.addView(Ui.text(ctx, M.attr.textAppearanceBodyLarge, value = if (entry.shared) "Shared" else entry.name))
+            labels.addView(Ui.text(ctx, M.attr.textAppearanceBodyLarge, value = name))
             labels.addView(Ui.text(ctx, M.attr.textAppearanceBodySmall, M.attr.colorOnSurfaceVariant,
-                if (entry.shared) "Programs without a known path" else "Per-game shader cache"))
+                if (entry.shared) ctx.getString(R.string.home_programs_without_known_path) else ctx.getString(R.string.home_per_game_shader_cache)))
             item.addView(labels, LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
             item.addView(Ui.text(ctx, M.attr.textAppearanceLabelMedium, value = cacheSizeLabel(entry.bytes)).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(ctx.dp(8), 0, ctx.dp(4), 0)
             })
-            val delete = Ui.iconButton(ctx, R.drawable.ic_delete, "Delete ${entry.name} shader cache") {
+            val delete = Ui.iconButton(ctx, R.drawable.ic_delete, ctx.getString(R.string.home_delete_x_shader_cache, name)) {
                 if (windowsRunning) return@iconButton
                 MaterialAlertDialogBuilder(ctx)
-                    .setTitle("Delete ${if (entry.shared) "Shared" else entry.name} cache?")
-                    .setMessage("The next run will compile these shaders again.")
-                    .setNegativeButton("Cancel", null)
-                    .setPositiveButton("Delete") { _, _ ->
+                    .setTitle(ctx.getString(R.string.home_delete_x_cache_question, name))
+                    .setMessage(ctx.getString(R.string.home_shader_cache_recompile_single))
+                    .setNegativeButton(ctx.getString(R.string.home_cancel), null)
+                    .setPositiveButton(ctx.getString(R.string.home_delete)) { _, _ ->
                         HwGpu.deleteShaderCache(ctx, entry.id)
-                        summaryRow.setSummary(HwGpu.shaderCacheSummary(ctx) ?: "Empty. Games build their shader cache as they play.")
+                        summaryRow.setSummary(HwGpu.shaderCacheSummary(ctx) ?: ctx.getString(R.string.home_shader_cache_empty))
                         managerDialog?.dismiss()
                         showShaderCacheDialog(summaryRow)
                     }
@@ -746,21 +776,21 @@ class HomeScreen(
             addView(content, android.widget.FrameLayout.LayoutParams(Ui.MATCH, Ui.WRAP))
         }
         val dialog = MaterialAlertDialogBuilder(ctx)
-            .setTitle("Shader caches")
+            .setTitle(ctx.getString(R.string.home_shader_caches))
             .setView(scroll)
-            .setNegativeButton("Close", null)
-            .apply { if (entries.isNotEmpty() && !windowsRunning) setPositiveButton("Delete all", null) }
+            .setNegativeButton(ctx.getString(R.string.home_close), null)
+            .apply { if (entries.isNotEmpty() && !windowsRunning) setPositiveButton(ctx.getString(R.string.home_delete_all), null) }
             .create()
         dialog.setOnShowListener {
             if (entries.isNotEmpty() && !windowsRunning) {
                 dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                     MaterialAlertDialogBuilder(ctx)
-                        .setTitle("Delete all shader caches?")
-                        .setMessage("Every game's cache and the Shared cache will be removed. The next run will compile shaders again.")
-                        .setNegativeButton("Cancel", null)
-                        .setPositiveButton("Delete all") { _, _ ->
+                        .setTitle(ctx.getString(R.string.home_delete_all_shader_caches_question))
+                        .setMessage(ctx.getString(R.string.home_delete_all_shader_caches_message))
+                        .setNegativeButton(ctx.getString(R.string.home_cancel), null)
+                        .setPositiveButton(ctx.getString(R.string.home_delete_all)) { _, _ ->
                             HwGpu.clearShaderCache(ctx)
-                            summaryRow.setSummary("Empty. Games build their shader cache as they play.")
+                            summaryRow.setSummary(ctx.getString(R.string.home_shader_cache_empty))
                             dialog.dismiss()
                             showShaderCacheDialog(summaryRow)
                         }
@@ -773,7 +803,7 @@ class HomeScreen(
     }
 
     private fun cacheSizeLabel(bytes: Long): String = when {
-        bytes < (1L shl 20) -> "under 1 MB"
+        bytes < (1L shl 20) -> ctx.getString(R.string.home_cache_under_1mb)
         else -> "${bytes / (1L shl 20)} MB"
     }
 
@@ -819,42 +849,44 @@ class HomeScreen(
         }
     }
 
-    private fun input() = Ui.section(ctx, "Touch and mouse",
-        Ui.switchRow(ctx, "Trackpad mode",
-            "The screen works as a laptop touchpad that moves the mouse, in games too: tap to click, tap and drag, two fingers to scroll. " +
-                "Windows' touch keyboard still takes taps. Off: it is a touch screen.",
+    private fun input() = Ui.section(ctx, ctx.getString(R.string.home_section_touch_mouse),
+        Ui.switchRow(ctx, ctx.getString(R.string.home_trackpad_mode),
+            ctx.getString(R.string.home_trackpad_mode_summary),
             prefs.getBoolean(MainActivity.TRACKPAD, false)) { on ->
             prefs.edit().putBoolean(MainActivity.TRACKPAD, on).apply()
             VsockInput.touchMode = if (on) VsockInput.TouchMode.TRACKPAD else VsockInput.TouchMode.TOUCH
         }.keepVisibleWhenCollapsed(),
-        Ui.switchRow(ctx, "Rumble", "Games' rumble reaches the controllers, and the phone as set below. Off: no rumble at all.",
+        Ui.switchRow(ctx, ctx.getString(R.string.home_rumble), ctx.getString(R.string.home_rumble_summary),
             prefs.getBoolean(GamepadInput.RUMBLE, true)) { on ->
             prefs.edit().putBoolean(GamepadInput.RUMBLE, on).apply()
             if (!on) GamepadInput.stopAllRumble()
         }.keepVisibleWhenCollapsed(),
-        Ui.row(ctx, "Player 1 rumble on the phone",
-            "Auto: when player 1's controller has no motors, like most clip-on ones. Uses the media vibration strength.").keepVisibleWhenCollapsed(),
-        Ui.segmented(ctx, listOf("Auto", "Phone", "Controller only"),
+        Ui.row(ctx, ctx.getString(R.string.home_player1_rumble),
+            ctx.getString(R.string.home_player1_rumble_summary)).keepVisibleWhenCollapsed(),
+        Ui.segmented(ctx, listOf(
+            ctx.getString(R.string.home_auto),
+            ctx.getString(R.string.home_phone),
+            ctx.getString(R.string.home_controller_only),
+        ),
             GamepadInput.PHONE_RUMBLE_MODES.indexOf(prefs.getString(GamepadInput.PHONE_RUMBLE, "auto")).coerceAtLeast(0)) { i ->
             prefs.edit().putString(GamepadInput.PHONE_RUMBLE, GamepadInput.PHONE_RUMBLE_MODES[i]).apply()
         }.keepVisibleWhenCollapsed(),
-        Ui.row(ctx, "Player 1 controller",
-            "Xbox works with the most games. DualShock 4 adds gyro aiming: tilt the phone to aim in Steam, " +
-                "SDL games and emulators that read a DualShock 4's motion. Other players are always Xbox.").keepVisibleWhenCollapsed(),
+        Ui.row(ctx, ctx.getString(R.string.home_player1_controller),
+            ctx.getString(R.string.home_player1_controller_summary)).keepVisibleWhenCollapsed(),
         Ui.segmented(ctx, listOf("Xbox", "DualShock 4"),
             if (prefs.getString(GamepadInput.PLAYER1, "xbox") == "ds4") 1 else 0) { i ->
             prefs.edit().putString(GamepadInput.PLAYER1, if (i == 1) "ds4" else "xbox").apply()
             GamepadInput.player1Changed()
         }.keepVisibleWhenCollapsed(),
-        Ui.row(ctx, "Mouse speed", "The trackpad and a plugged-in mouse. 1x is a mouse's own counts.").keepVisibleWhenCollapsed(),
+        Ui.row(ctx, ctx.getString(R.string.home_mouse_speed), ctx.getString(R.string.home_mouse_speed_summary)).keepVisibleWhenCollapsed(),
         Ui.slider(ctx, 0.25f, 4f, 0.25f, prefs.getFloat(MainActivity.GAME_SPEED, 1f), { "%.2fx".format(it) }) { v ->
             prefs.edit().putFloat(MainActivity.GAME_SPEED, v).apply()
             VsockInput.gameSpeed = v
         }.keepVisibleWhenCollapsed())
 
-    private fun network(machine: Machine) = Ui.section(ctx, "Network",
-        Ui.switchRow(ctx, "Use this phone's Wi-Fi address",
-            "Other devices on your network can reach Windows directly. Turn on for LAN games.",
+    private fun network(machine: Machine) = Ui.section(ctx, ctx.getString(R.string.home_section_network),
+        Ui.switchRow(ctx, ctx.getString(R.string.home_lan_mode),
+            ctx.getString(R.string.home_lan_mode_summary),
             machine.lanMode) { on ->
             machine.lanMode = on
             machine.save()
@@ -867,63 +899,63 @@ class HomeScreen(
      * to the machine and take effect the next time Windows is installed from an ISO.
      */
     private fun debloat(machine: Machine): View {
-        fun db(label: String, summary: String, get: () -> Boolean, set: (Boolean) -> Unit) =
-            Ui.switchRow(ctx, label, summary, get()) { on -> set(on); machine.save() }
-        return Ui.section(ctx, "Windows setup",
+        fun db(label: Int, summary: Int, get: () -> Boolean, set: (Boolean) -> Unit) =
+            Ui.switchRow(ctx, ctx.getString(label), ctx.getString(summary), get()) { on -> set(on); machine.save() }
+        return Ui.section(ctx, ctx.getString(R.string.home_section_windows_setup),
             Ui.text(ctx, M.attr.textAppearanceBodySmall, M.attr.colorOnSurfaceVariant,
-                "Applied when Windows is first installed. Change these before building a new machine from an ISO.").apply {
+                ctx.getString(R.string.home_windows_setup_intro)).apply {
                 setPadding(ctx.dp(20), ctx.dp(14), ctx.dp(20), ctx.dp(8))
             },
-            db("Disable Windows Defender",
-                "Turns off real-time scanning. Files from the phone's drives won't be blocked or slowed down.",
+            db(R.string.home_db_defender,
+                R.string.home_db_defender_summary,
                 { machine.dbDefender }) { machine.dbDefender = it },
-            db("Disable Windows Update",
-                "Stops automatic updates. Saves disk, CPU and network in a VM that gets its drivers from the app.",
+            db(R.string.home_db_updates,
+                R.string.home_db_updates_summary,
                 { machine.dbUpdates }) { machine.dbUpdates = it },
-            db("Remove OneDrive",
-                "Uninstalls OneDrive at first boot.",
+            db(R.string.home_db_onedrive,
+                R.string.home_db_onedrive_summary,
                 { machine.dbOneDrive }) { machine.dbOneDrive = it },
-            db("Disable telemetry",
-                "Stops the diagnostic data service and its scheduled tasks.",
+            db(R.string.home_db_telemetry,
+                R.string.home_db_telemetry_summary,
                 { machine.dbTelemetry }) { machine.dbTelemetry = it },
-            db("Disable Cortana and Copilot",
-                "Turns off Cortana search and Windows Copilot.",
+            db(R.string.home_db_cortana,
+                R.string.home_db_cortana_summary,
                 { machine.dbCortana }) { machine.dbCortana = it },
-            db("Disable Superfetch",
-                "Stops the SysMain service. Saves disk I/O in a virtual machine.",
+            db(R.string.home_db_superfetch,
+                R.string.home_db_superfetch_summary,
                 { machine.dbSuperfetch }) { machine.dbSuperfetch = it },
-            db("Disable search indexing",
-                "Stops the Windows Search indexer. Saves disk I/O.",
+            db(R.string.home_db_search,
+                R.string.home_db_search_summary,
                 { machine.dbSearch }) { machine.dbSearch = it },
-            db("Disable background apps",
-                "Prevents Store apps from running in the background.",
+            db(R.string.home_db_background,
+                R.string.home_db_background_summary,
                 { machine.dbBackground }) { machine.dbBackground = it },
-            db("Disable Game Bar",
-                "Turns off Xbox Game Bar and game recording. Saves a little overhead.",
+            db(R.string.home_db_gamebar,
+                R.string.home_db_gamebar_summary,
                 { machine.dbGameBar }) { machine.dbGameBar = it },
-            db("Disable tips and suggestions",
-                "Stops Windows from showing tips, app suggestions and lock screen ads.",
+            db(R.string.home_db_tips,
+                R.string.home_db_tips_summary,
                 { machine.dbTips }) { machine.dbTips = it },
         )
     }
 
-    private fun files() = Ui.section(ctx, "Files",
-        Ui.switchRow(ctx, "Phone storage in Windows",
-            if (FileShare.permitted()) "Internal storage, SD cards and USB drives show up as drives in Windows."
-            else "Shows internal storage, SD cards and USB drives as drives in Windows. Needs access to all files.",
+    private fun files() = Ui.section(ctx, ctx.getString(R.string.home_section_files),
+        Ui.switchRow(ctx, ctx.getString(R.string.home_phone_storage),
+            if (FileShare.permitted()) ctx.getString(R.string.home_phone_storage_summary_allowed)
+            else ctx.getString(R.string.home_phone_storage_summary_need_access),
             FileShare.enabled(ctx) && FileShare.permitted()) { on ->
             prefs.edit().putBoolean(FileShare.PREF, on).apply()
             if (on && !FileShare.permitted()) FileShare.askPermission(ctx)
             FileShare.publish(ctx)
         }.keepVisibleWhenCollapsed(),
-        Ui.row(ctx, "Fast drive (F:)",
-            "Kept inside the app, so games load from it faster. Its files are deleted if you uninstall HyperWin."))
+        Ui.row(ctx, ctx.getString(R.string.home_fast_drive),
+            ctx.getString(R.string.home_fast_drive_summary)))
 
     private fun coreLabel(count: Int, hostCores: Int): String = when {
-        count <= 1 -> "1 core"
-        count >= hostCores -> "$hostCores cores (all)"
-        hostCores >= 4 && count == hostCores / 2 -> "$count cores (half)"
-        else -> "$count cores"
+        count <= 1 -> ctx.getString(R.string.home_core_one)
+        count >= hostCores -> ctx.getString(R.string.home_core_count_all, hostCores)
+        hostCores >= 4 && count == hostCores / 2 -> ctx.getString(R.string.home_core_count_half, count)
+        else -> ctx.getString(R.string.home_core_count, count)
     }
 
     private fun performance(machine: Machine): View {
@@ -936,11 +968,11 @@ class HomeScreen(
             coreValue.text = coreLabel(machine.cpuCount, hostCores)
             showSpecs(machine)
         }.apply {
-            contentDescription = "Processor cores for Windows"
+            contentDescription = ctx.getString(R.string.home_processor_cores_cd)
             isEnabled = hostCores > 1
         }
         val cores = Ui.column(ctx,
-            Ui.row(ctx, "Processor cores", "", coreValue).apply { minimumHeight = ctx.dp(40) },
+            Ui.row(ctx, ctx.getString(R.string.home_processor_cores), "", coreValue).apply { minimumHeight = ctx.dp(40) },
             coreSlider.apply { setPadding(ctx.dp(12), 0, ctx.dp(12), ctx.dp(4)) },
         )
         val value = Ui.text(ctx, M.attr.textAppearanceBodyLarge, M.attr.colorPrimary, gb(machine.memoryMb))
@@ -949,9 +981,9 @@ class HomeScreen(
             machine.save()
             value.text = gb(machine.memoryMb)
             showSpecs(machine)
-        }.apply { contentDescription = "Memory for Windows" }
+        }.apply { contentDescription = ctx.getString(R.string.home_memory_cd) }
         val memory = Ui.column(ctx,
-            Ui.row(ctx, "Memory", "", value).apply { minimumHeight = ctx.dp(40) },
+            Ui.row(ctx, ctx.getString(R.string.home_memory), "", value).apply { minimumHeight = ctx.dp(40) },
             slider.apply { setPadding(ctx.dp(12), 0, ctx.dp(12), ctx.dp(8)) },
         )
         // The disk only grows: shrinking would cut off Windows' files.
@@ -959,7 +991,7 @@ class HomeScreen(
         val diskMax = diskNow + ((machine.dir.usableSpace shr 30).toInt() - 4).coerceAtLeast(0) / 8 * 8
         val diskValue = Ui.text(ctx, M.attr.textAppearanceBodyLarge, M.attr.colorPrimary, "${machine.diskSizeGb} GB")
         val disk = Ui.column(ctx,
-            Ui.row(ctx, "Disk size", "Can only grow. Applies the next time Windows starts.", diskValue).apply { minimumHeight = ctx.dp(40) },
+            Ui.row(ctx, ctx.getString(R.string.home_disk_size), ctx.getString(R.string.home_disk_size_summary), diskValue).apply { minimumHeight = ctx.dp(40) },
         )
         if (diskNow > 0 && diskMax > diskNow) disk.addView(
             Ui.slider(ctx, diskNow.toFloat(), diskMax.toFloat(), 8f,
@@ -967,36 +999,35 @@ class HomeScreen(
                 machine.diskSizeGb = it.toInt()
                 machine.save()
                 diskValue.text = "${machine.diskSizeGb} GB"
-            }.apply { contentDescription = "Disk size for Windows"; setPadding(ctx.dp(12), 0, ctx.dp(12), ctx.dp(8)) })
+            }.apply { contentDescription = ctx.getString(R.string.home_disk_size_cd); setPadding(ctx.dp(12), 0, ctx.dp(12), ctx.dp(8)) })
         val cpuStatus = Ui.text(ctx, M.attr.textAppearanceBodySmall, M.attr.colorOnSurfaceVariant,
-            if (ExperimentalCpuPerformance.enabled(ctx) && !GuestAgent.connected) "Will apply when Windows connects" else ExperimentalCpuPerformance.status).apply {
+            if (ExperimentalCpuPerformance.enabled(ctx) && !GuestAgent.connected) ctx.getString(R.string.home_cpu_will_apply) else ExperimentalCpuPerformance.status).apply {
             tag = liveOptionTag
         }
-        val listener: (String) -> Unit = { cpuStatus.text = if (ExperimentalCpuPerformance.enabled(ctx) && !GuestAgent.connected) "Will apply when Windows connects" else it }
+        val listener: (String) -> Unit = { cpuStatus.text = if (ExperimentalCpuPerformance.enabled(ctx) && !GuestAgent.connected) ctx.getString(R.string.home_cpu_will_apply) else it }
         cpuStatus.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) { ExperimentalCpuPerformance.listen(listener) }
             override fun onViewDetachedFromWindow(v: View) { ExperimentalCpuPerformance.unlisten(listener) }
         })
-        val experimental = Ui.switchRow(ctx, "Experimental CPU topology",
-            "An experimental attempt to pass this phone's CPU topology into Windows, so it can see the little, mid, and big cores. Can increase heat and battery use. Applies now, or when Windows next connects.",
+        val experimental = Ui.switchRow(ctx, ctx.getString(R.string.home_experimental_cpu),
+            ctx.getString(R.string.home_experimental_cpu_summary),
             ExperimentalCpuPerformance.enabled(ctx)) { on -> ExperimentalCpuPerformance.setEnabled(ctx, on) }.keepVisibleWhenCollapsed()
         experimental.gravity = Gravity.TOP
         (experimental.getChildAt(1).layoutParams as LinearLayout.LayoutParams).topMargin = ctx.dp(2)
         cpuStatus.setPadding(ctx.dp(20), 0, ctx.dp(20), ctx.dp(12))
         val rows = listOfNotNull(cores, memory, memoryLimit(), disk, experimental, cpuStatus)
-        return Ui.section(ctx, "Performance", *rows.toTypedArray())
+        return Ui.section(ctx, ctx.getString(R.string.home_section_performance), *rows.toTypedArray())
     }
 
     /** Android 17 and newer only: older Android has no per-app memory limiter. */
     private fun memoryLimit(): View? {
         val activity = ctx as? android.app.Activity
         if (Build.VERSION.SDK_INT < 37 || activity == null) return null
-        val about = "Stops Android closing HyperWin for using too much memory. Android can still close apps when the whole phone runs low. " +
-            "Needs Shizuku, running again after each phone restart. Only one app can have this at a time."
-        fun summary() = about + (VmAccess.memoryLimitProblem?.let { "\nNot working: $it" } ?: "")
+        val about = ctx.getString(R.string.home_memory_limit_summary)
+        fun summary() = about + (VmAccess.memoryLimitProblem?.let { ctx.getString(R.string.home_memory_limit_problem, it) } ?: "")
         fun wanted() = prefs.getBoolean(VmAccess.PREF_MEMORY_LIMIT, false)
         lateinit var row: LinearLayout
-        row = Ui.switchRow(ctx, "Lift Android's memory limit", summary(), wanted()) { on ->
+        row = Ui.switchRow(ctx, ctx.getString(R.string.home_memory_limit_title), summary(), wanted()) { on ->
             // Also reached when a failed try flips the switch back: nothing is on, so nothing to undo.
             if (!on && !wanted()) return@switchRow
             val toggle = row.getChildAt(1) as MaterialSwitch
@@ -1009,91 +1040,94 @@ class HomeScreen(
                 toggle.isEnabled = true
                 if (on && worked) {
                     prefs.edit().putBoolean(VmAccess.PREF_MEMORY_LIMIT, true).apply()
-                    Toast.makeText(ctx, "On. Close and reopen HyperWin once for the full effect.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(ctx, R.string.home_memory_limit_toast, Toast.LENGTH_LONG).show()
                 } else if (on) {
                     toggle.isChecked = false
                 }
                 row.setSummary(summary())
-                row.contentDescription = "Lift Android's memory limit. ${summary()}"
+                row.contentDescription = ctx.getString(R.string.home_memory_limit_cd, summary())
             }
         }
         return row.keepVisibleWhenCollapsed()
     }
 
-    private fun startup() = Ui.section(ctx, "When HyperWin opens",
-        Ui.row(ctx, "Open to", "", Ui.segmented(ctx, listOf("Settings", "Windows"),
+    private fun startup() = Ui.section(ctx, ctx.getString(R.string.home_section_startup),
+        Ui.row(ctx, ctx.getString(R.string.home_open_to), "", Ui.segmented(ctx, listOf(
+            ctx.getString(R.string.home_settings),
+            ctx.getString(R.string.home_windows),
+        ),
             if (prefs.getBoolean(MainActivity.BOOT_ON_LAUNCH, false)) 1 else 0) {
             prefs.edit().putBoolean(MainActivity.BOOT_ON_LAUNCH, it == 1).apply()
         }))
 
     private fun advanced(running: Boolean, machine: Machine): View {
         val rows = mutableListOf<View>(
-            Ui.row(ctx, "Logs", "What the virtual machine printed while starting.", Ui.chevron(ctx)) { actions.showLogs() }
+            Ui.row(ctx, ctx.getString(R.string.home_logs), ctx.getString(R.string.home_logs_summary), Ui.chevron(ctx)) { actions.showLogs() }
                 .keepVisibleWhenCollapsed(),
-            Ui.switchRow(ctx, "Update HyperWin drivers",
-                "Keeps the HyperWin drivers and tools in Windows the same as this app's. No other Windows driver is touched. Turn off to use your own. Takes effect the next time Windows starts.",
+            Ui.switchRow(ctx, ctx.getString(R.string.home_update_drivers),
+                ctx.getString(R.string.home_update_drivers_summary),
                 prefs.getBoolean(GuestAgent.PREF_UPDATES, true)) { on ->
                 prefs.edit().putBoolean(GuestAgent.PREF_UPDATES, on).apply()
                 GuestAgent.applyManagerSettings(ctx)
             },
-            Ui.switchRow(ctx, "Adjust to selected HyperWin aspect ratio",
-                "HyperWin Manager sets the Windows display to the size chosen under Aspect ratio whenever you change it here. A size you pick in Windows stays until then. Turn off to set it in Windows yourself. Takes effect the next time Windows starts.",
+            Ui.switchRow(ctx, ctx.getString(R.string.home_adjust_aspect),
+                ctx.getString(R.string.home_adjust_aspect_summary),
                 prefs.getBoolean(GuestAgent.PREF_SCREEN, true)) { on ->
                 prefs.edit().putBoolean(GuestAgent.PREF_SCREEN, on).apply()
                 GuestAgent.applyManagerSettings(ctx)
             },
         )
         if (running) {
-            rows += Ui.row(ctx, "Force stop", "Turns Windows off at once, like pulling the plug.", Ui.chevron(ctx)) {
+            rows += Ui.row(ctx, ctx.getString(R.string.home_force_stop), ctx.getString(R.string.home_force_stop_summary), Ui.chevron(ctx)) {
                 MaterialAlertDialogBuilder(ctx)
-                    .setTitle("Force stop Windows?")
-                    .setMessage("Anything not saved in Windows is lost. Use Shut down when Windows still responds.")
-                    .setNegativeButton("Cancel", null)
-                    .setPositiveButton("Force stop") { _, _ -> actions.forceStop() }
+                    .setTitle(ctx.getString(R.string.home_force_stop_question))
+                    .setMessage(ctx.getString(R.string.home_force_stop_message))
+                    .setNegativeButton(ctx.getString(R.string.home_cancel), null)
+                    .setPositiveButton(ctx.getString(R.string.home_force_stop)) { _, _ -> actions.forceStop() }
                     .show()
             }.keepVisibleWhenCollapsed()
         } else {
             rows += Ui.row(
                 ctx,
-                "Repair HyperWin drivers",
-                "For a Windows that does not start. Updates install by themselves when Windows starts.",
+                ctx.getString(R.string.home_repair_drivers),
+                ctx.getString(R.string.home_repair_drivers_summary),
                 Ui.chevron(ctx),
             ) { actions.updateGuestDrivers() }
-            rows += Ui.row(ctx, "Reinstall Windows", "Builds a fresh Windows from an ISO. The current one is erased when the new one is ready.", Ui.chevron(ctx)) {
+            rows += Ui.row(ctx, ctx.getString(R.string.home_reinstall_windows), ctx.getString(R.string.home_reinstall_windows_summary), Ui.chevron(ctx)) {
                 MaterialAlertDialogBuilder(ctx)
-                    .setTitle("Reinstall Windows?")
-                    .setMessage("You will choose an ISO and settings again. Your current Windows, with its files and programs, is erased once the new one is ready.")
-                    .setNegativeButton("Cancel", null)
-                    .setPositiveButton("Continue") { _, _ -> actions.reinstall() }
+                    .setTitle(ctx.getString(R.string.home_reinstall_windows_question))
+                    .setMessage(ctx.getString(R.string.home_reinstall_windows_message))
+                    .setNegativeButton(ctx.getString(R.string.home_cancel), null)
+                    .setPositiveButton(ctx.getString(R.string.home_continue)) { _, _ -> actions.reinstall() }
                     .show()
             }
         }
         if (Updater.enabled(ctx)) {
             val skipped = Updater.declined(ctx)
             val summary = if (skipped == null) "HyperWin ${Updater.current(ctx)}"
-            else "HyperWin ${Updater.current(ctx)}. Skipped $skipped. A newer GitHub release will ask again."
-            rows += Ui.row(ctx, "Check for updates", summary, Ui.chevron(ctx)) {
+            else ctx.getString(R.string.home_update_skipped, Updater.current(ctx), skipped)
+            rows += Ui.row(ctx, ctx.getString(R.string.home_check_updates), summary, Ui.chevron(ctx)) {
                 (ctx as? android.app.Activity)?.let { Updater.check(it, manual = true) }
             }
         }
-        return Ui.section(ctx, "Advanced", *rows.toTypedArray())
+        return Ui.section(ctx, ctx.getString(R.string.home_section_advanced), *rows.toTypedArray())
     }
 
     /** The projects whose code ships in the app, each with its own license text (assets/licenses). */
-    private fun about() = Ui.section(ctx, "About",
-        Ui.row(ctx, "Open source licenses", "The projects HyperWin is built with.", Ui.chevron(ctx)) {
+    private fun about() = Ui.section(ctx, ctx.getString(R.string.home_section_about),
+        Ui.row(ctx, ctx.getString(R.string.home_open_source_licenses), ctx.getString(R.string.home_open_source_licenses_summary), Ui.chevron(ctx)) {
             // index.txt: file|name|what it does here|license
             val entries = ctx.assets.open("licenses/index.txt").bufferedReader().readLines().map { it.split('|') }.filter { it.size == 4 }
             MaterialAlertDialogBuilder(ctx)
-                .setTitle("Open source licenses")
+                .setTitle(ctx.getString(R.string.home_open_source_licenses))
                 .setItems(entries.map { "${it[1]}\n${it[2]} · ${it[3]}" }.toTypedArray()) { _, i ->
                     MaterialAlertDialogBuilder(ctx)
                         .setTitle(entries[i][1])
                         .setMessage(ctx.assets.open("licenses/${entries[i][0]}").bufferedReader().readText())
-                        .setPositiveButton("Close", null)
+                        .setPositiveButton(ctx.getString(R.string.home_close), null)
                         .show()
                 }
-                .setPositiveButton("Close", null)
+                .setPositiveButton(ctx.getString(R.string.home_close), null)
                 .show()
         })
 

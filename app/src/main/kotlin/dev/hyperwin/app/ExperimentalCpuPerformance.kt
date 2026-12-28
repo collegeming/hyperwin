@@ -18,32 +18,38 @@ object ExperimentalCpuPerformance {
     private val revision = AtomicLong()
     private val main = Handler(Looper.getMainLooper())
     private val listeners = CopyOnWriteArraySet<(String) -> Unit>()
-    @Volatile var status = "Off"
-        private set
+    @Volatile private var appCtx: Context? = null
+    @Volatile private var statusRes = R.string.shell_cpu_status_off
+    val status: String get() = appCtx?.getString(statusRes) ?: ""
     @Volatile private var wanted = false
 
-    fun enabled(ctx: Context) = ctx.getSharedPreferences("hyperwin", Context.MODE_PRIVATE).getBoolean(KEY, false)
+    fun enabled(ctx: Context): Boolean {
+        appCtx = ctx.applicationContext
+        return ctx.getSharedPreferences("hyperwin", Context.MODE_PRIVATE).getBoolean(KEY, false)
+    }
     fun listen(listener: (String) -> Unit) { listeners.add(listener); listener(status) }
     fun unlisten(listener: (String) -> Unit) { listeners.remove(listener) }
-    private fun publish(text: String) {
-        status = text
+    private fun publish(textRes: Int) {
+        statusRes = textRes
         main.post { listeners.forEach { it(status) } }
     }
     fun setEnabled(ctx: Context, on: Boolean) {
+        appCtx = ctx.applicationContext
         ctx.getSharedPreferences("hyperwin", Context.MODE_PRIVATE).edit().putBoolean(KEY, on).apply()
         sync(ctx)
     }
     fun disconnected() {
         revision.incrementAndGet()
-        publish(if (wanted) "Waiting for Windows" else "Off")
+        publish(if (wanted) R.string.shell_cpu_status_waiting else R.string.shell_cpu_status_off)
     }
     fun sync(context: Context) {
         val ctx = context.applicationContext
+        appCtx = ctx
         wanted = enabled(ctx)
         val on = wanted
         val ticket = revision.incrementAndGet()
-        if (!GuestAgent.connected) { publish(if (on) "Will apply when Windows connects" else "Off"); return }
-        publish(if (on) "Enabling…" else "Turning off…")
+        if (!GuestAgent.connected) { publish(if (on) R.string.shell_cpu_status_will_apply else R.string.shell_cpu_status_off); return }
+        publish(if (on) R.string.shell_cpu_status_enabling else R.string.shell_cpu_status_turning_off)
         work.execute {
             fun current() = ticket == revision.get() && GuestAgent.connected
             if (!current()) return@execute
@@ -63,12 +69,12 @@ object ExperimentalCpuPerformance {
                 val finished = done.await(45, TimeUnit.SECONDS)
                 if (!finished) GuestAgent.forgetCompletion(id)
                 if (!current()) return@execute
-                if (finished && result == 0) publish(if (on) "Active (experimental)" else "Off")
-                else publish(if (on) "Unavailable or failed to start — see Logs" else "Could not confirm stop — see Logs")
+                if (finished && result == 0) publish(if (on) R.string.shell_cpu_status_active else R.string.shell_cpu_status_off)
+                else publish(if (on) R.string.shell_cpu_status_unavailable else R.string.shell_cpu_status_stop_unconfirmed)
                 Log.i(TAG, "CPU performance requested=$on exit=$result completed=$finished")
             } catch (e: Exception) {
                 Log.w(TAG, "Could not apply CPU performance setting", e)
-                if (current()) publish("Could not apply — see Logs")
+                if (current()) publish(R.string.shell_cpu_status_apply_failed)
             }
         }
     }
