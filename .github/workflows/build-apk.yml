@@ -1,0 +1,300 @@
+name: Build release APK (prebuilt native libs)
+
+# CI has no native build toolchain: gpu/work is not checked in, and CMake needs NDK
+# 27.2.12479018, CMake 3.22.1 and build/third_party/android-prep, none of which exist in a clean
+# clone. This workflow therefore reuses the native libraries and usbip-setup.exe shipped in the
+# official v0.1.4 APK and runs `:app:assembleRelease -Phyperwin.prebuilt=true`, which compiles
+# only Kotlin + resources and registers none of the native/GPU tasks (see app/build.gradle.kts).
+#
+# Signing (all optional; a throwaway keystore is generated when the repository keystore is absent):
+#   HYPERWIN_KEYSTORE_B64       base64 of the release keystore (.jks/.p12)
+#   HYPERWIN_KEYSTORE_PASSWORD  keystore password
+#   HYPERWIN_KEY_ALIAS          key alias
+#   HYPERWIN_KEY_PASSWORD       key password (defaults to HYPERWIN_KEYSTORE_PASSWORD)
+# Without HYPERWIN_KEYSTORE_B64 the job generates a temporary CI-only test keystore, using
+# HYPERWIN_KEYSTORE_PASSWORD if set or the fixed test password below otherwise. The keystore and
+# keystore.properties live only in the runner and are removed at the end; neither is committed.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - i18n/zh-cn
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  OFFICIAL_TAG: v0.1.4
+  OFFICIAL_APK_NAME: hyperwin-0.1.4.apk
+  OFFICIAL_APK_URL: https://github.com/nanofuxion/hyperwin/releases/download/v0.1.4/hyperwin-0.1.4.apk
+  # sha256 of the official v0.1.4 release asset (the GitHub release API "digest"). If the baseline
+  # moves to another release, update OFFICIAL_TAG, OFFICIAL_APK_NAME, OFFICIAL_APK_URL and this.
+  OFFICIAL_APK_SHA256: dae4c0aa7eadae45ac12f1e5636b4cf342633525f42fed94e1250c1b6b6848c5
+
+jobs:
+  release-apk:
+    name: Build release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      HYPERWIN_KEYSTORE_B64: ${{ secrets.HYPERWIN_KEYSTORE_B64 }}
+      HYPERWIN_KEYSTORE_PASSWORD: ${{ secrets.HYPERWIN_KEYSTORE_PASSWORD }}
+      HYPERWIN_KEY_ALIAS: ${{ secrets.HYPERWIN_KEY_ALIAS }}
+      HYPERWIN_KEY_PASSWORD: ${{ secrets.HYPERWIN_KEY_PASSWORD }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          sdkmanager="${sdk_root}/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$sdkmanager" ]; then
+            sdkmanager="$(command -v sdkmanager)"
+          fi
+          yes | "$sdkmanager" --licenses > /dev/null || true
+          # compileSdk/targetSdk are 35, so platform 35 and build-tools 35.0.0 are installed.
+          # AGP 8.5.2 itself defaults to build-tools 34.0.0 (SdkConstants.CURRENT_BUILD_TOOLS_VERSION),
+          # so install that as well instead of letting AGP auto-download it.
+          "$sdkmanager" --install "platforms;android-35" "build-tools;35.0.0" "build-tools;34.0.0"
+
+      - name: Download official v0.1.4 APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          out_dir="$RUNNER_TEMP/official"
+          mkdir -p "$out_dir"
+          apk="$out_dir/$OFFICIAL_APK_NAME"
+          download() {
+            curl -fL --retry 5 --retry-delay 5 --retry-connrefused --connect-timeout 20 --max-time 900 \
+              -o "$apk" "$1"
+          }
+          if ! download "$OFFICIAL_APK_URL"; then
+            echo "Direct release asset URL failed; resolving the asset through the GitHub release API."
+            rm -f "$apk"
+            release_json="$out_dir/release.json"
+            curl -fsSL -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/nanofuxion/hyperwin/releases/tags/${OFFICIAL_TAG}" \
+              -o "$release_json"
+            python3 - "$release_json" "$OFFICIAL_APK_NAME" > "$out_dir/asset-url.txt" <<'PY'
+          import json
+          import sys
+
+          release = json.load(open(sys.argv[1], encoding="utf-8"))
+          assets = release.get("assets", [])
+          wanted = sys.argv[2]
+          asset = next((a for a in assets if a.get("name") == wanted), None)
+          if asset is None:
+              asset = next((a for a in assets if str(a.get("name", "")).endswith(".apk")), None)
+          if asset is None:
+              sys.exit(f"release {release.get('tag_name')} has no .apk asset")
+          print(asset["browser_download_url"])
+          PY
+            download "$(cat "$out_dir/asset-url.txt")"
+          fi
+          test -s "$apk"
+          actual_sha256="$(sha256sum "$apk" | awk '{print $1}')"
+          echo "official APK: $apk ($(stat -c %s "$apk") bytes), sha256 $actual_sha256"
+          if [ "$actual_sha256" != "$OFFICIAL_APK_SHA256" ]; then
+            echo "::error::Unexpected sha256 for the official APK: $actual_sha256 (expected $OFFICIAL_APK_SHA256). Update OFFICIAL_APK_SHA256 in this workflow only if the v0.1.4 asset really changed upstream."
+            exit 1
+          fi
+          printf '%s\n' "$apk" > "$out_dir/apk-path.txt"
+
+      - name: Unpack native libraries and usbip-setup.exe from the official APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="$(cat "$RUNNER_TEMP/official/apk-path.txt")"
+          staging="$RUNNER_TEMP/official/unpacked"
+          rm -rf "$staging" app/src/main/jniLibs
+          mkdir -p "$staging" app/src/main/jniLibs/arm64-v8a app/src/main/assets/machine/guest/gpu/usb
+          # Only the native libraries and the one generated asset this checkout lacks are taken out
+          # of the official APK. Every other committed file under app/src/main/assets stays as is.
+          unzip -o -q "$apk" 'lib/arm64-v8a/*.so' -d "$staging"
+          cp "$staging"/lib/arm64-v8a/*.so app/src/main/jniLibs/arm64-v8a/
+          unzip -o -q "$apk" 'assets/machine/guest/gpu/usb/usbip-setup.exe' -d "$staging"
+          cp "$staging/assets/machine/guest/gpu/usb/usbip-setup.exe" app/src/main/assets/machine/guest/gpu/usb/usbip-setup.exe
+          shopt -s nullglob
+          libs=(app/src/main/jniLibs/arm64-v8a/*.so)
+          echo "unpacked ${#libs[@]} native libraries:"
+          printf '  %s\n' "${libs[@]##*/}"
+          if [ "${#libs[@]}" -ne 22 ]; then
+            echo "::error::Expected the 22 arm64-v8a libraries of the official v0.1.4 APK, got ${#libs[@]}."
+            exit 1
+          fi
+          test -s app/src/main/assets/machine/guest/gpu/usb/usbip-setup.exe
+          echo "usbip-setup.exe: $(stat -c %s app/src/main/assets/machine/guest/gpu/usb/usbip-setup.exe) bytes"
+
+      - name: Prepare release signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          signing_dir="$RUNNER_TEMP/signing"
+          mkdir -p "$signing_dir"
+          keystore="$signing_dir/release.jks"
+          if [ -n "${HYPERWIN_KEYSTORE_B64:-}" ]; then
+            echo "Using the repository keystore from secret HYPERWIN_KEYSTORE_B64."
+            signing_kind="repository keystore (HYPERWIN_KEYSTORE_B64)"
+            : "${HYPERWIN_KEYSTORE_PASSWORD:?HYPERWIN_KEYSTORE_PASSWORD must be set together with HYPERWIN_KEYSTORE_B64}"
+            : "${HYPERWIN_KEY_ALIAS:?HYPERWIN_KEY_ALIAS must be set together with HYPERWIN_KEYSTORE_B64}"
+            store_password="$HYPERWIN_KEYSTORE_PASSWORD"
+            key_password="${HYPERWIN_KEY_PASSWORD:-$HYPERWIN_KEYSTORE_PASSWORD}"
+            key_alias="$HYPERWIN_KEY_ALIAS"
+            printf '%s' "$HYPERWIN_KEYSTORE_B64" | base64 --decode --ignore-garbage > "$keystore"
+            test -s "$keystore"
+            # Fail early (non-interactively) if the keystore secrets do not match each other.
+            keytool -list -keystore "$keystore" -storepass "$store_password" -alias "$key_alias" > /dev/null
+          else
+            echo "HYPERWIN_KEYSTORE_B64 is not set; generating a throwaway CI-only test keystore."
+            signing_kind="throwaway CI test keystore (generated per run)"
+            # Never commit this key: it only signs CI test artifacts and is discarded with the runner.
+            store_password="${HYPERWIN_KEYSTORE_PASSWORD:-hyperwin-ci-test-only}"
+            key_password="$store_password"
+            key_alias="hyperwin-ci"
+            keytool -genkeypair -v \
+              -keystore "$keystore" \
+              -storetype PKCS12 \
+              -storepass "$store_password" \
+              -keypass "$key_password" \
+              -alias "$key_alias" \
+              -keyalg RSA -keysize 2048 -validity 365 \
+              -dname "CN=HyperWin CI test signing, OU=CI, O=HyperWin, C=US"
+          fi
+          # app/build.gradle.kts reads keystore.properties from the repository root; storeFile is
+          # resolved relative to the :app project, so the absolute path is written here. The values
+          # are escaped for java.util.Properties so unusual secret characters survive the round trip.
+          KEYSTORE_FILE="$keystore" KEYSTORE_STORE_PASSWORD="$store_password" \
+            KEYSTORE_KEY_ALIAS="$key_alias" KEYSTORE_KEY_PASSWORD="$key_password" \
+            python3 - > keystore.properties <<'PY'
+          import os
+
+
+          def escape(value: str) -> str:
+              value = (
+                  value.replace("\\", "\\\\")
+                  .replace("\n", "\\n")
+                  .replace("\r", "\\r")
+                  .replace("\t", "\\t")
+              )
+              leading = value[: len(value) - len(value.lstrip(" "))]
+              return "".join("\\ " if c == " " else c for c in leading) + value.lstrip(" ")
+
+
+          for prop, env in (
+              ("storeFile", "KEYSTORE_FILE"),
+              ("storePassword", "KEYSTORE_STORE_PASSWORD"),
+              ("keyAlias", "KEYSTORE_KEY_ALIAS"),
+              ("keyPassword", "KEYSTORE_KEY_PASSWORD"),
+          ):
+              print(f"{prop}={escape(os.environ[env])}")
+          PY
+          printf '%s\n' "$signing_kind" > "$signing_dir/kind.txt"
+          chmod 600 keystore.properties "$keystore"
+
+      - name: Build release APK with prebuilt native libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew :app:assembleRelease -Phyperwin.prebuilt=true --no-daemon --stacktrace --console=plain 2>&1 \
+            | tee "$RUNNER_TEMP/gradle-build.log"
+          # The prebuilt switch must keep every native/GPU task out of the build. If one of them
+          # ran, the result no longer matches what this workflow claims to produce.
+          if grep -E '^> Task :app:(gpuHostLibs|hwglGuestBuild|stageHwglGuest|stageGladioLicense|externalNativeBuild|configureCMake|buildCMake)' "$RUNNER_TEMP/gradle-build.log"; then
+            echo "::error::A native/GPU task ran although -Phyperwin.prebuilt=true was passed."
+            exit 1
+          fi
+
+      - name: Verify packaged native libraries and signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="$(ls app/build/outputs/apk/release/*.apk | head -n 1)"
+          test -s "$apk"
+          official="$(cat "$RUNNER_TEMP/official/apk-path.txt")"
+          signing_kind="$(cat "$RUNNER_TEMP/signing/kind.txt")"
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          "${sdk_root}/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk"
+          python3 - "$official" "$apk" <<'PY'
+          import hashlib
+          import sys
+          import zipfile
+
+          official_path, built_path = sys.argv[1], sys.argv[2]
+          with zipfile.ZipFile(official_path) as official, zipfile.ZipFile(built_path) as built:
+              built_names = set(built.namelist())
+              libs = sorted(
+                  n for n in official.namelist()
+                  if n.startswith("lib/arm64-v8a/") and n.endswith(".so")
+              )
+              if not libs:
+                  sys.exit("the official APK has no arm64-v8a libraries")
+              missing = [n for n in libs if n not in built_names]
+              if missing:
+                  sys.exit(f"built APK is missing native libraries: {missing}")
+              for name in libs:
+                  if hashlib.sha256(official.read(name)).hexdigest() != hashlib.sha256(built.read(name)).hexdigest():
+                      sys.exit(f"native library differs from the official APK: {name}")
+              usb = "assets/machine/guest/gpu/usb/usbip-setup.exe"
+              if usb not in built_names:
+                  sys.exit(f"built APK is missing {usb}")
+              if hashlib.sha256(official.read(usb)).hexdigest() != hashlib.sha256(built.read(usb)).hexdigest():
+                  sys.exit(f"{usb} differs from the official APK")
+              print(f"verified {len(libs)} arm64-v8a libraries and {usb}: byte-identical to the official APK")
+          PY
+          apk_sha256="$(sha256sum "$apk" | awk '{print $1}')"
+          apk_size="$(stat -c %s "$apk")"
+          echo "APK path: $apk"
+          echo "APK size: $apk_size bytes"
+          echo "APK sha256: $apk_sha256"
+          echo "Signing: $signing_kind"
+          {
+            echo "### HyperWin release APK (prebuilt native libraries)"
+            echo
+            echo "| item | value |"
+            echo "| --- | --- |"
+            echo "| APK path | \`$apk\` |"
+            echo "| APK size | $apk_size bytes |"
+            echo "| APK sha256 | \`$apk_sha256\` |"
+            echo "| Signing | $signing_kind |"
+            echo "| Native libraries | $(ls app/src/main/jniLibs/arm64-v8a/*.so | wc -l) arm64-v8a .so files from the official $OFFICIAL_TAG APK, verified byte-identical |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hyperwin-i18n-release-apk
+          path: |
+            app/build/outputs/apk/release/*.apk
+            app/build/outputs/apk/release/output-metadata.json
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload ProGuard mapping (only exists when minification is enabled)
+        uses: actions/upload-artifact@v4
+        with:
+          name: hyperwin-i18n-release-mapping
+          path: app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Remove temporary signing material
+        if: always()
+        shell: bash
+        run: |
+          rm -f keystore.properties "$RUNNER_TEMP/signing/release.jks"
