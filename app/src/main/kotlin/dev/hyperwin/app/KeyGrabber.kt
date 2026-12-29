@@ -10,8 +10,9 @@ import java.util.concurrent.TimeUnit
 import rikka.shizuku.Shizuku
 
 /**
- * Optional root-only full keyboard capture. A small helper starts as root, takes
- * EVIOCGRAB on keyboard evdev nodes, and streams raw key codes to this process.
+ * Optional full keyboard capture. A small helper starts through Shizuku's shell
+ * (or as root when Shizuku is unavailable), takes EVIOCGRAB on keyboard evdev
+ * nodes, and streams raw key codes to this process.
  * Android's input policy then never sees Win+D, Win+L, Win+E, Alt+Tab and other
  * reserved combinations, so all of them reach the Windows guest through the same
  * VsockInput path. Touch, mouse and side keys (separate devices) stay with Android.
@@ -118,18 +119,26 @@ internal object KeyGrabber {
     }
 
     private fun launch(helper: File): Process {
-        val cmd = arrayOf("/system/bin/su", "-c", helper.absolutePath)
         val viaShizuku = runCatching {
             Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
         }.getOrDefault(false)
         if (viaShizuku) {
-            val p = runCatching { VmAccess.shizukuProcess(cmd) }.getOrNull()
+            // Android's shell user (uid 2000, group input) may read and grab evdev keyboards;
+            // Shizuku already runs as that user, so this path needs no root.
+            val p = runCatching { VmAccess.shizukuProcess(arrayOf(helper.absolutePath)) }.getOrNull()
             if (p != null) {
-                Log.i(TAG, "starting root key grab via Shizuku shell")
+                Log.i(TAG, "starting full keyboard grab via Shizuku shell (no root)")
                 return p
             }
+            val rooted = runCatching {
+                VmAccess.shizukuProcess(arrayOf("/system/bin/su", "-c", helper.absolutePath))
+            }.getOrNull()
+            if (rooted != null) {
+                Log.i(TAG, "starting full keyboard grab via Shizuku shell + su")
+                return rooted
+            }
         }
-        Log.i(TAG, "starting root key grab via direct su")
+        Log.i(TAG, "starting full keyboard grab via direct su")
         return ProcessBuilder("su", "-c", helper.absolutePath)
             .redirectErrorStream(true)
             .start()
