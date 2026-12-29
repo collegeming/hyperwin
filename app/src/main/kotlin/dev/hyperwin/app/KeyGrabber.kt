@@ -33,6 +33,7 @@ internal object KeyGrabber {
             host.onKeyGrabFailed("helper missing")
             return
         }
+        Log.i(TAG, "starting root key grab: ${helper.absolutePath}")
         try {
             val p = ProcessBuilder("su", "-c", helper.absolutePath)
                 .redirectErrorStream(true)

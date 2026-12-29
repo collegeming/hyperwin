@@ -1343,10 +1343,14 @@ class MainActivity : AppCompatActivity(), HomeScreen.Actions {
                     this,
                     onVmStarted = {
                         DisplayWatchdog.vmStarted(); guestDisplay.vmStarted(AvfLaunch.sharedWindow); root.post(followSize)
+                        // The Windows screen lost focus before the VM existed; start the root grab now
+                        // that a machine is running and the window is still focused.
+                        root.post { updateKeyGrab() }
                         root.removeCallbacks(freeHotCores)
                         root.postDelayed(freeHotCores, 30_000)   // by then crosvm has pinned its processor threads
                     },
                     onVmStopped = {
+                        KeyGrabber.stop()
                         guestDisplay.vmStopped()
                         runOnUiThread {
                             // A stop while still starting is reported, and handled, by the start below.
