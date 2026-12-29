@@ -25,6 +25,8 @@ data class Machine(
     var testSigning: Boolean = true,
     /** Guest uses the phone's own Wi-Fi address instead of a private NAT address. */
     var lanMode: Boolean = false,
+    /** Forward tablet loopback TCP 22222 to the guest's own SSH server in NAT mode only. */
+    var sshForward: Boolean = false,
     /** Reversible tuning applied by debloat.ps1 at the first interactive logon only. */
     var dbTelemetry: Boolean = true,
     var dbCortana: Boolean = true,
@@ -73,6 +75,7 @@ data class Machine(
             .put("computerName", computerName)
             .put("testSigning", testSigning)
             .put("lanMode", lanMode)
+            .put("sshForward", sshForward && !lanMode)
             .put("dbTelemetry", dbTelemetry)
             .put("dbCortana", dbCortana)
             .put("dbSuperfetch", dbSuperfetch)
@@ -117,6 +120,7 @@ data class Machine(
                 computerName = d.optString("computerName", "HYPERWIN"),
                 testSigning = d.optBoolean("testSigning", true),
                 lanMode = d.optBoolean("lanMode", false),
+                sshForward = d.optBoolean("sshForward", false) && !d.optBoolean("lanMode", false),
                 dbTelemetry = d.optBoolean("dbTelemetry", true),
                 dbCortana = d.optBoolean("dbCortana", true),
                 dbSuperfetch = d.optBoolean("dbSuperfetch", true),

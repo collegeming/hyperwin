@@ -56,6 +56,7 @@ object GuestAgent {
     @Volatile private var out: FileOutputStream? = null
     @Volatile private var net: GuestNet? = null
     @Volatile private var lan = false
+    @Volatile private var sshForward = false
     private var appContext: Context? = null
     private var receiver: BroadcastReceiver? = null
     private val nextId = AtomicInteger(1)
@@ -94,6 +95,7 @@ object GuestAgent {
     fun start(ctx: Context, machine: Any, lanMode: Boolean) {
         appContext = ctx.applicationContext
         lan = lanMode
+        sshForward = !lanMode && Machine.active(ctx)?.sshForward == true
         vm = machine
         updateSent = false
         guestRebootNeeded = false
@@ -116,16 +118,31 @@ object GuestAgent {
     }
 
     /** Switches between the NAT address and the phone's LAN address while Windows runs. */
-    fun setLanMode(on: Boolean) {
+    @Synchronized fun setLanMode(on: Boolean) {
         lan = on
+        if (on) sshForward = false
         if (connected) startNet()
     }
 
-    private fun startNet() {
+    /** Called off the UI thread: disabling can reset existing guest TCP sessions. */
+    @Synchronized fun setSshForward(on: Boolean): Boolean {
+        if (on && connected && lan) return false
+        if (net?.setSshForward(on) == false) return false
+        sshForward = on
+        return true
+    }
+
+    @Synchronized private fun startNet() {
         val ctx = appContext ?: return
         net?.close()
         val n = GuestNet(ctx, lan) { p, len -> send(PACKET, p, len) }
         net = n
+        if (!lan && sshForward && !n.setSshForward(true)) {
+            Log.w(TAG, "Cannot open local SSH forward on 127.0.0.1:22222")
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                android.widget.Toast.makeText(ctx, R.string.home_ssh_error, android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
         val cfg = n.config().toByteArray()
         send(NET_CONFIG, cfg, cfg.size)
         Log.i(TAG, "network ${if (n.lanActive) "LAN" else "NAT"} ${n.config()}")
