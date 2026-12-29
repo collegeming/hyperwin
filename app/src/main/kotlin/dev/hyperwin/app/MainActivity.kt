@@ -443,6 +443,9 @@ class MainActivity : AppCompatActivity(), HomeScreen.Actions {
     internal fun isKeyFilterActive(): Boolean =
         ::guest.isInitialized && screen == Screen.WINDOWS && hasWindowFocus() && AvfLaunch.machine != null
 
+    internal fun keyFilterDebug(): String =
+        "screen=$screen focus=${hasWindowFocus()} machine=${AvfLaunch.machine != null} guest=${::guest.isInitialized} vsock=${VsockInput.connected}"
+
     /** Root keyboard grab is wanted only while the Windows screen is focused. */
     private fun updateKeyGrab() {
         if (prefs.getBoolean(ROOT_KEYBOARD, false) && isKeyFilterActive()) KeyGrabber.start(this)
