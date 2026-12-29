@@ -439,9 +439,15 @@ class MainActivity : AppCompatActivity(), HomeScreen.Actions {
         super.onDestroy()
     }
 
-    /** Accessibility key filtering is allowed only while this Windows screen is the focused window. */
+    /**
+     * Accessibility key filtering is allowed while this Windows screen is active. Do not require
+     * window focus for every key: MIUI's MiuiKeyboardShortcuts overlay takes focus ~300 ms after
+     * Meta goes down, before the second key of Win+D / Win+L arrives. The activity is still
+     * resumed while that overlay is shown.
+     */
     internal fun isKeyFilterActive(): Boolean =
-        ::guest.isInitialized && screen == Screen.WINDOWS && hasWindowFocus() && AvfLaunch.machine != null
+        ::guest.isInitialized && screen == Screen.WINDOWS &&
+            lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && AvfLaunch.machine != null
 
     internal fun keyFilterDebug(): String =
         "screen=$screen focus=${hasWindowFocus()} machine=${AvfLaunch.machine != null} guest=${::guest.isInitialized} vsock=${VsockInput.connected}"
