@@ -458,7 +458,9 @@ object GuestAgent {
         }
         // hwagent.exe replaces itself (updateAgent); the stamp goes last, after a good install.
         val changed = walk("machine/guest").map { it.removePrefix("machine/guest/") }
-            .filter { it != "hwagent.exe" && it != "gpu/stamp.txt" }
+            // First-logon scripts are staged with a new disk, not driver updates for an existing VM.
+            .filter { it != "hwagent.exe" && it != "gpu/stamp.txt" && it != "firstboot.cmd" &&
+                it != "debloat.cmd" && it != "debloat.ps1" }
             .filter { have[it.replace('/', '\\').lowercase()] != sha256(ctx.assets.open("machine/guest/$it")) }
         // The driver on the HyperWin GPU, as gpu-install chooses it. Not told by the PowerShell listing.
         val wantDisplay = if (ctx.assets.list("machine/guest/gpu/hwtriton").orEmpty().isNotEmpty()) "hwtriton" else "hwgpuw"

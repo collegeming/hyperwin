@@ -247,7 +247,26 @@ class SetupFlow(
     private fun account(): View {
         listOf(user.first, password.first).forEach { (it.parent as? LinearLayout)?.removeView(it) }
         password.first.endIconMode = com.google.android.material.textfield.TextInputLayout.END_ICON_PASSWORD_TOGGLE
-        return Ui.column(ctx, user.first, password.first.spaced(16))
+        return Ui.column(ctx, user.first, password.first.spaced(16), tuning().spaced(20))
+    }
+
+    // Edit this installation's draft before advance() saves it, never the active Windows disk.
+    private fun tuning(): View {
+        fun option(title: Int, detail: Int, selected: Boolean, update: (Boolean) -> Unit) =
+            Ui.switchRow(ctx, ctx.getString(title), ctx.getString(detail), selected) { update(it) }
+        return Ui.section(ctx, ctx.getString(R.string.home_section_windows_setup),
+            Ui.text(ctx, M.attr.textAppearanceBodySmall, M.attr.colorOnSurfaceVariant,
+                ctx.getString(R.string.home_windows_setup_intro)).apply {
+                setPadding(ctx.dp(20), ctx.dp(14), ctx.dp(20), ctx.dp(8))
+            },
+            option(R.string.home_db_telemetry, R.string.home_db_telemetry_summary, machine.dbTelemetry) { machine.dbTelemetry = it },
+            option(R.string.home_db_cortana, R.string.home_db_cortana_summary, machine.dbCortana) { machine.dbCortana = it },
+            option(R.string.home_db_superfetch, R.string.home_db_superfetch_summary, machine.dbSuperfetch) { machine.dbSuperfetch = it },
+            option(R.string.home_db_search, R.string.home_db_search_summary, machine.dbSearch) { machine.dbSearch = it },
+            option(R.string.home_db_background, R.string.home_db_background_summary, machine.dbBackground) { machine.dbBackground = it },
+            option(R.string.home_db_gamebar, R.string.home_db_gamebar_summary, machine.dbGameBar) { machine.dbGameBar = it },
+            option(R.string.home_db_tips, R.string.home_db_tips_summary, machine.dbTips) { machine.dbTips = it },
+        )
     }
 
     private fun progress(): View {

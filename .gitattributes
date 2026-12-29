@@ -1,0 +1,4 @@
+/app/src/main/assets/machine/guest/firstboot.cmd -text
+/app/src/main/assets/machine/guest/debloat.cmd -text
+/app/src/main/assets/machine/guest/debloat.ps1 text eol=lf
+/tools/offline/guest/debloat.ps1 text eol=lf

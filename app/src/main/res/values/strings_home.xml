@@ -121,27 +121,21 @@
 
     <!-- Windows setup (debloat). -->
     <string name="home_section_windows_setup">Windows setup</string>
-    <string name="home_windows_setup_intro">Applied when Windows is first installed. Change these before building a new machine from an ISO.</string>
-    <string name="home_db_defender">Disable Windows Defender</string>
-    <string name="home_db_defender_summary">Turns off real-time scanning. Files from the phone\'s drives won\'t be blocked or slowed down.</string>
-    <string name="home_db_updates">Disable Windows Update</string>
-    <string name="home_db_updates_summary">Stops automatic updates. Saves disk, CPU and network in a VM that gets its drivers from the app.</string>
-    <string name="home_db_onedrive">Remove OneDrive</string>
-    <string name="home_db_onedrive_summary">Uninstalls OneDrive at first boot.</string>
-    <string name="home_db_telemetry">Disable telemetry</string>
-    <string name="home_db_telemetry_summary">Stops the diagnostic data service and its scheduled tasks.</string>
-    <string name="home_db_cortana">Disable Cortana and Copilot</string>
-    <string name="home_db_cortana_summary">Turns off Cortana search and Windows Copilot.</string>
+    <string name="home_windows_setup_intro">Applied at first sign-in on this new installation only. Leaves Defender, Windows Update and OneDrive alone. Results and backup: C:\\HyperWin\\Tuning.</string>
+    <string name="home_db_telemetry">Disable diagnostic data service</string>
+    <string name="home_db_telemetry_summary">Stops DiagTrack and disables its startup.</string>
+    <string name="home_db_cortana">Limit Cortana and legacy Copilot</string>
+    <string name="home_db_cortana_summary">Sets Windows Search and Copilot policies. Does not uninstall standalone apps.</string>
     <string name="home_db_superfetch">Disable Superfetch</string>
     <string name="home_db_superfetch_summary">Stops the SysMain service. Saves disk I/O in a virtual machine.</string>
     <string name="home_db_search">Disable search indexing</string>
     <string name="home_db_search_summary">Stops the Windows Search indexer. Saves disk I/O.</string>
     <string name="home_db_background">Disable background apps</string>
-    <string name="home_db_background_summary">Prevents Store apps from running in the background.</string>
-    <string name="home_db_gamebar">Disable Game Bar</string>
-    <string name="home_db_gamebar_summary">Turns off Xbox Game Bar and game recording. Saves a little overhead.</string>
+    <string name="home_db_background_summary">Limits supported Store apps in the background. May affect notifications.</string>
+    <string name="home_db_gamebar">Disable Game Bar recording</string>
+    <string name="home_db_gamebar_summary">Turns off game capture and recording for this user without uninstalling Game Bar.</string>
     <string name="home_db_tips">Disable tips and suggestions</string>
-    <string name="home_db_tips_summary">Stops Windows from showing tips, app suggestions and lock screen ads.</string>
+    <string name="home_db_tips_summary">Reduces Windows tips, app suggestions and promotional content.</string>
 
     <!-- Files. -->
     <string name="home_section_files">Files</string>

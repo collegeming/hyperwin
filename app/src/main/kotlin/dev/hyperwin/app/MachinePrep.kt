@@ -63,9 +63,10 @@ object MachinePrep {
     private fun writeDebloatConfig(assetsDir: File, machine: Machine) {
         val cfg = StringBuilder()
         fun flag(key: String, on: Boolean) { cfg.appendLine("$key=${if (on) "1" else "0"}") }
-        flag("DEFENDER", machine.dbDefender)
-        flag("UPDATES", machine.dbUpdates)
-        flag("ONEDRIVE", machine.dbOneDrive)
+        // Old drafts defaulted these to true. Never carry them into a new installation.
+        flag("DEFENDER", false)
+        flag("UPDATES", false)
+        flag("ONEDRIVE", false)
         flag("TELEMETRY", machine.dbTelemetry)
         flag("CORTANA", machine.dbCortana)
         flag("SUPERFETCH", machine.dbSuperfetch)
@@ -175,7 +176,7 @@ object MachinePrep {
 
     private fun stageAssets(activity: Activity): File {
         val dir = File(activity.cacheDir, "prep-assets").apply { deleteRecursively(); mkdirs() }
-        // A new machine gets the GPU at first boot (hwmanager firstboot); its stamp.txt says it is current.
+        // A new machine gets the GPU at first logon (firstboot.cmd); its stamp.txt says it is current.
         copyAssetTree(activity, "machine", dir)
         return dir
     }

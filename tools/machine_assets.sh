@@ -139,6 +139,7 @@ fi
 for f in "$ROOT"/tools/offline/guest/*.cmd; do
   perl -pe 's/\r?\n/\r\n/' "$f" > "$OUT/guest/$(basename "$f")"
 done
+cp "$ROOT/tools/offline/guest/debloat.ps1" "$OUT/guest/"
 # The app compares this with Windows' own copy at every start and sends what differs (GuestAgent.syncDrivers).
 STAMP=$(cd "$OUT" && { find ./drivers ./guest -type f ! -name stamp.txt; } | LC_ALL=C sort | xargs shasum | shasum | cut -c1-16)
 printf '%s\r\n' "$STAMP" > "$OUT/guest/gpu/stamp.txt"
