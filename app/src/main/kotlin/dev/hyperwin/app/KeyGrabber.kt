@@ -25,9 +25,42 @@ internal object KeyGrabber {
     @Volatile private var process: Process? = null
     @Volatile private var stdin: OutputStream? = null
     @Volatile private var owner: MainActivity? = null
+    private var permissionRequested = false
+    private var permissionListener: Shizuku.OnRequestPermissionResultListener? = null
 
     fun start(host: MainActivity) {
         if (owner === host && process?.isAlive == true) return
+        val shizukuBinder = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
+        val shizukuGranted = runCatching {
+            Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+        }.getOrDefault(false)
+        if (shizukuBinder && !shizukuGranted) {
+            if (!permissionRequested) {
+                permissionRequested = true
+                val listener = object : Shizuku.OnRequestPermissionResultListener {
+                    override fun onRequestPermissionResult(requestCode: Int, grantResult: Int) {
+                        Shizuku.removeRequestPermissionResultListener(this)
+                        permissionListener = null
+                        permissionRequested = false
+                        if (grantResult == PackageManager.PERMISSION_GRANTED) {
+                            host.runOnUiThread { host.retryKeyGrab() }
+                        } else {
+                            host.onKeyGrabFailed("Shizuku permission denied")
+                        }
+                    }
+                }
+                permissionListener = listener
+                runCatching {
+                    Shizuku.addRequestPermissionResultListener(listener)
+                    Shizuku.requestPermission(2)
+                }.onFailure {
+                    permissionRequested = false
+                    permissionListener = null
+                    host.onKeyGrabFailed(it.message ?: "Shizuku permission request failed")
+                }
+            }
+            return
+        }
         stop()
         val helper = File(host.applicationInfo.nativeLibraryDir, "libhwkeygrab.so")
         if (!helper.isFile) {

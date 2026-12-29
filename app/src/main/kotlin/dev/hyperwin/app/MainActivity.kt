@@ -449,6 +449,8 @@ class MainActivity : AppCompatActivity(), HomeScreen.Actions {
         else KeyGrabber.stop()
     }
 
+    internal fun retryKeyGrab() = updateKeyGrab()
+
     internal fun onKeyGrabFailed(reason: String) {
         Log.w("HyperWinKeys", "root key grab failed: $reason")
         runOnUiThread {
