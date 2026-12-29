@@ -399,7 +399,6 @@ class MainActivity : AppCompatActivity(), HomeScreen.Actions {
         if (screen == Screen.WINDOWS) immersive(true)
         // The accessibility settings may have just been toggled; refresh the row's on/off summary.
         if (screen == Screen.HOME) home.refresh(AvfLaunch.machine != null, status)
-        updateKeyGrab()
         applyDisplayMode()   // the Game Dashboard mode may have changed meanwhile
     }
 
@@ -414,7 +413,6 @@ class MainActivity : AppCompatActivity(), HomeScreen.Actions {
 
     override fun onPause() {
         setGameFpsPing(false)
-        KeyGrabber.stop()
         super.onPause()
         root.removeCallbacks(followSize)
         GuestAudio.askMic = null
@@ -430,44 +428,17 @@ class MainActivity : AppCompatActivity(), HomeScreen.Actions {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         updateCapture()
-        updateKeyGrab()
     }
 
     override fun onDestroy() {
         if (KeyFilter.host === this) KeyFilter.host = null
-        KeyGrabber.stop()
         super.onDestroy()
     }
 
-    /**
-     * Accessibility key filtering is allowed while this Windows screen is active. Do not require
-     * window focus for every key: MIUI's MiuiKeyboardShortcuts overlay takes focus ~300 ms after
-     * Meta goes down, before the second key of Win+D / Win+L arrives. The activity is still
-     * resumed while that overlay is shown.
-     */
+    /** A resumed activity can still lose keyboard focus to another window or a system dialog. */
     internal fun isKeyFilterActive(): Boolean =
-        ::guest.isInitialized && screen == Screen.WINDOWS &&
+        ::guest.isInitialized && screen == Screen.WINDOWS && hasWindowFocus() &&
             lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && AvfLaunch.machine != null
-
-    internal fun keyFilterDebug(): String =
-        "screen=$screen focus=${hasWindowFocus()} machine=${AvfLaunch.machine != null} guest=${::guest.isInitialized} vsock=${VsockInput.connected}"
-
-    /** Root keyboard grab is wanted only while the Windows screen is focused. */
-    private fun updateKeyGrab() {
-        if (prefs.getBoolean(ROOT_KEYBOARD, false) && isKeyFilterActive()) KeyGrabber.start(this)
-        else KeyGrabber.stop()
-    }
-
-    internal fun retryKeyGrab() = updateKeyGrab()
-
-    internal fun onKeyGrabFailed(reason: String) {
-        Log.w("HyperWinKeys", "root key grab failed: $reason")
-        runOnUiThread {
-            if (!isFinishing && !isDestroyed) {
-                Toast.makeText(this, getString(R.string.keygrab_failed, reason), Toast.LENGTH_LONG).show()
-            }
-        }
-    }
 
     private fun mousePresent() = android.view.InputDevice.getDeviceIds().any { id ->
         val d = android.view.InputDevice.getDevice(id) ?: return@any false
@@ -526,7 +497,6 @@ class MainActivity : AppCompatActivity(), HomeScreen.Actions {
         }
         immersive(next == Screen.WINDOWS)
         updateCapture()
-        updateKeyGrab()
         if (next == Screen.WINDOWS) GameSettings.watchHeat(this) else GameSettings.stopHeat()
         if (next != Screen.WINDOWS) GamepadInput.stopAllRumble()
     }
@@ -1354,14 +1324,10 @@ class MainActivity : AppCompatActivity(), HomeScreen.Actions {
                     this,
                     onVmStarted = {
                         DisplayWatchdog.vmStarted(); guestDisplay.vmStarted(AvfLaunch.sharedWindow); root.post(followSize)
-                        // The Windows screen lost focus before the VM existed; start the root grab now
-                        // that a machine is running and the window is still focused.
-                        root.post { updateKeyGrab() }
                         root.removeCallbacks(freeHotCores)
                         root.postDelayed(freeHotCores, 30_000)   // by then crosvm has pinned its processor threads
                     },
                     onVmStopped = {
-                        KeyGrabber.stop()
                         guestDisplay.vmStopped()
                         runOnUiThread {
                             // A stop while still starting is reported, and handled, by the start below.
@@ -1585,7 +1551,6 @@ class MainActivity : AppCompatActivity(), HomeScreen.Actions {
         const val TRACKPAD = "trackpadMode"
         const val GAME_SPEED = "gameMouseSpeed"
         const val FPS_HUD = "fpsHud"
-        const val ROOT_KEYBOARD = "rootKeyboard"
         private const val EXTRA_PREPARE_ISO = "prepareIso"
         val HOST_KEYS = setOf(
             KeyEvent.KEYCODE_BACK,

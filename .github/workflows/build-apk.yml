@@ -70,7 +70,7 @@ jobs:
           # compileSdk/targetSdk are 35, so platform 35 and build-tools 35.0.0 are installed.
           # AGP 8.5.2 itself defaults to build-tools 34.0.0 (SdkConstants.CURRENT_BUILD_TOOLS_VERSION),
           # so install that as well instead of letting AGP auto-download it.
-          "$sdkmanager" --install "platforms;android-35" "build-tools;35.0.0" "build-tools;34.0.0" "ndk;27.2.12479018"
+          "$sdkmanager" --install "platforms;android-35" "build-tools;35.0.0" "build-tools;34.0.0"
 
       - name: Download official v0.1.4 APK
         shell: bash
@@ -139,18 +139,6 @@ jobs:
           fi
           test -s app/src/main/assets/machine/guest/gpu/usb/usbip-setup.exe
           echo "usbip-setup.exe: $(stat -c %s app/src/main/assets/machine/guest/gpu/usb/usbip-setup.exe) bytes"
-
-      - name: Build root keyboard grab helper
-        shell: bash
-        run: |
-          set -euo pipefail
-          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          ndk="$sdk_root/ndk/27.2.12479018"
-          clang="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android34-clang"
-          test -x "$clang"
-          "$clang" -O2 -Wall -Wextra -fPIE -pie -o app/src/main/jniLibs/arm64-v8a/libhwkeygrab.so tools/hwkeygrab/hwkeygrab.c
-          ls -l app/src/main/jniLibs/arm64-v8a/libhwkeygrab.so
-          file app/src/main/jniLibs/arm64-v8a/libhwkeygrab.so
 
       - name: Prepare release signing
         shell: bash
@@ -256,9 +244,9 @@ jobs:
               )
               if not libs:
                   sys.exit("the official APK has no arm64-v8a libraries")
-              missing = [n for n in libs if n not in built_names]
-              if missing:
-                  sys.exit(f"built APK is missing native libraries: {missing}")
+              packaged = {n for n in built_names if n.startswith("lib/arm64-v8a/") and n.endswith(".so")}
+              if packaged != set(libs):
+                  sys.exit(f"native library set differs from official APK: {sorted(packaged ^ set(libs))}")
               for name in libs:
                   if hashlib.sha256(official.read(name)).hexdigest() != hashlib.sha256(built.read(name)).hexdigest():
                       sys.exit(f"native library differs from the official APK: {name}")

@@ -102,8 +102,6 @@
     <string name="home_immersive_keys_on">已开启。显示 Windows 时，Win+E、Alt+Tab 等硬件快捷键将发送给 Windows。</string>
     <string name="home_immersive_keys_off">未开启。点此启用 HyperWin 的辅助功能按键过滤器；启用前这些快捷键仍由 Android 处理。</string>
     <string name="home_immersive_keys_settings">打开辅助功能设置</string>
-    <string name="home_root_keyboard">完整沉浸键盘（Shizuku / Root）</string>
-    <string name="home_root_keyboard_summary">Windows 获得焦点时以 EVIOCGRAB 独占硬件键盘设备，使 Win+D、Win+L、Win+E、Alt+Tab 等所有快捷键都发送给 Windows。优先通过已有的 Shizuku shell 执行，无需 Root；Shizuku 不可用时才回退到 Root。触摸、鼠标和侧边按键仍由 Android 处理。</string>
     <string name="home_rumble">振动</string>
     <string name="home_rumble_summary">游戏的振动会传给手柄，并按下方设置传给手机。关闭后完全不振动。</string>
     <string name="home_player1_rumble">玩家 1 的振动输出到手机</string>

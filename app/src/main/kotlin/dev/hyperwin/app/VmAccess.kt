@@ -98,16 +98,11 @@ object VmAccess {
 
     /** Runs a command as Shizuku's shell. Null when it worked, else what went wrong. */
     private fun shell(cmd: Array<String>): String? = runCatching {
-        val p = shizukuProcess(cmd)
-        val err = p.errorStream.bufferedReader().readText().trim()
-        if (p.waitFor() == 0) null else err.ifEmpty { "exit ${p.exitValue()}" }
-    }.getOrElse { it.message ?: it.toString() }
-
-    /** Starts a command as Shizuku's shell and returns the live process (stdin/stdout are pipes). */
-    fun shizukuProcess(cmd: Array<String>): Process {
         // Shizuku keeps newProcess private since version 13, but the call still works.
         val m = Shizuku::class.java.getDeclaredMethod("newProcess", Array<String>::class.java, Array<String>::class.java, String::class.java)
             .apply { isAccessible = true }
-        return m.invoke(null, cmd, null, null) as Process
-    }
+        val p = m.invoke(null, cmd, null, null) as Process
+        val err = p.errorStream.bufferedReader().readText().trim()
+        if (p.waitFor() == 0) null else err.ifEmpty { "exit ${p.exitValue()}" }
+    }.getOrElse { it.message ?: it.toString() }
 }

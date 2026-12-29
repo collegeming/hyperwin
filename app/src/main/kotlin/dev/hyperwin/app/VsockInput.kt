@@ -192,14 +192,6 @@ object VsockInput {
             ((if (up) 1 else 0) or (if (e0) 2 else 0)).toByte()))
     }
 
-    /** Sends a raw Linux evdev key code, used by the root keyboard grab helper. */
-    fun evdevKey(evdev: Int, down: Boolean): Boolean = synchronized(lock) {
-        if (!connected) return false
-        val (make, e0) = setOne(evdev) ?: return false
-        send(byteArrayOf(KEYBOARD.toByte(), (make and 0xff).toByte(), (make shr 8).toByte(),
-            ((if (!down) 1 else 0) or (if (e0) 2 else 0)).toByte()))
-    }
-
     /** Sends a virtual keyboard press/release from on-screen touch controls. */
     fun virtualKey(keyCode: Int, down: Boolean): Boolean =
         key(KeyEvent(if (down) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP, keyCode))

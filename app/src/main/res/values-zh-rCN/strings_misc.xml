@@ -4,5 +4,4 @@
     <string name="misc_notification_title_windows">Windows 正在运行</string>
     <string name="keyfilter_summary">将键盘快捷键发送给 Windows</string>
     <string name="keyfilter_description">在显示 Windows 时，将硬件键盘的 Win+E、Alt+Tab 等快捷键发送给 Windows，而不是交给 Android 处理。返回、Home 和音量键仍由 Android 处理。</string>
-    <string name="keygrab_failed">Root 键盘抓取失败：%1$s</string>
 </resources>
