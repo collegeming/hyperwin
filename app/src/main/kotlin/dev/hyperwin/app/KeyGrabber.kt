@@ -1,11 +1,13 @@
 package dev.hyperwin.app
 
 import android.util.Log
+import android.content.pm.PackageManager
 import java.io.BufferedReader
 import java.io.File
 import java.io.InputStreamReader
 import java.io.OutputStream
 import java.util.concurrent.TimeUnit
+import rikka.shizuku.Shizuku
 
 /**
  * Optional root-only full keyboard capture. A small helper starts as root, takes
@@ -33,11 +35,8 @@ internal object KeyGrabber {
             host.onKeyGrabFailed("helper missing")
             return
         }
-        Log.i(TAG, "starting root key grab: ${helper.absolutePath}")
         try {
-            val p = ProcessBuilder("su", "-c", helper.absolutePath)
-                .redirectErrorStream(true)
-                .start()
+            val p = launch(helper)
             process = p
             owner = host
             stdin = p.outputStream
@@ -83,6 +82,24 @@ internal object KeyGrabber {
             owner = null
             host.onKeyGrabFailed(e.message ?: "start failed")
         }
+    }
+
+    private fun launch(helper: File): Process {
+        val cmd = arrayOf("/system/bin/su", "-c", helper.absolutePath)
+        val viaShizuku = runCatching {
+            Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+        }.getOrDefault(false)
+        if (viaShizuku) {
+            val p = runCatching { VmAccess.shizukuProcess(cmd) }.getOrNull()
+            if (p != null) {
+                Log.i(TAG, "starting root key grab via Shizuku shell")
+                return p
+            }
+        }
+        Log.i(TAG, "starting root key grab via direct su")
+        return ProcessBuilder("su", "-c", helper.absolutePath)
+            .redirectErrorStream(true)
+            .start()
     }
 
     fun stop() {
