@@ -102,6 +102,8 @@
     <string name="home_immersive_keys_on">On. Win+E, Alt+Tab and other hardware shortcuts go to Windows while it is showing.</string>
     <string name="home_immersive_keys_off">Off. Tap to enable HyperWin\'s accessibility key filter; Android handles those shortcuts until then.</string>
     <string name="home_immersive_keys_settings">Open Accessibility settings</string>
+    <string name="home_root_keyboard">Full immersive keyboard (root)</string>
+    <string name="home_root_keyboard_summary">While Windows is focused, grabs hardware keyboard devices with EVIOCGRAB so every shortcut, including Win+D, Win+L, Win+E and Alt+Tab, goes to Windows. Requires root (KernelSU/Magisk). Touch, mouse and side keys stay with Android.</string>
     <string name="home_rumble">Rumble</string>
     <string name="home_rumble_summary">Games\' rumble reaches the controllers, and the phone as set below. Off: no rumble at all.</string>
     <string name="home_player1_rumble">Player 1 rumble on the phone</string>

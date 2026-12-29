@@ -4,4 +4,5 @@
     <string name="misc_notification_title_windows">Windows is running</string>
     <string name="keyfilter_summary">Send keyboard shortcuts to Windows</string>
     <string name="keyfilter_description">While the Windows screen is showing, send hardware keyboard shortcuts such as Win+E and Alt+Tab to Windows instead of letting Android handle them. Back, Home and volume keys stay with Android.</string>
+    <string name="keygrab_failed">Root keyboard capture failed: %1$s</string>
 </resources>

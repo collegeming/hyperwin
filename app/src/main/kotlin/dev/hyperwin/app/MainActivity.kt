@@ -399,6 +399,7 @@ class MainActivity : AppCompatActivity(), HomeScreen.Actions {
         if (screen == Screen.WINDOWS) immersive(true)
         // The accessibility settings may have just been toggled; refresh the row's on/off summary.
         if (screen == Screen.HOME) home.refresh(AvfLaunch.machine != null, status)
+        updateKeyGrab()
         applyDisplayMode()   // the Game Dashboard mode may have changed meanwhile
     }
 
@@ -413,6 +414,7 @@ class MainActivity : AppCompatActivity(), HomeScreen.Actions {
 
     override fun onPause() {
         setGameFpsPing(false)
+        KeyGrabber.stop()
         super.onPause()
         root.removeCallbacks(followSize)
         GuestAudio.askMic = null
@@ -428,16 +430,33 @@ class MainActivity : AppCompatActivity(), HomeScreen.Actions {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         updateCapture()
+        updateKeyGrab()
     }
 
     override fun onDestroy() {
         if (KeyFilter.host === this) KeyFilter.host = null
+        KeyGrabber.stop()
         super.onDestroy()
     }
 
     /** Accessibility key filtering is allowed only while this Windows screen is the focused window. */
     internal fun isKeyFilterActive(): Boolean =
         ::guest.isInitialized && screen == Screen.WINDOWS && hasWindowFocus() && AvfLaunch.machine != null
+
+    /** Root keyboard grab is wanted only while the Windows screen is focused. */
+    private fun updateKeyGrab() {
+        if (prefs.getBoolean(ROOT_KEYBOARD, false) && isKeyFilterActive()) KeyGrabber.start(this)
+        else KeyGrabber.stop()
+    }
+
+    internal fun onKeyGrabFailed(reason: String) {
+        Log.w("HyperWinKeys", "root key grab failed: $reason")
+        runOnUiThread {
+            if (!isFinishing && !isDestroyed) {
+                Toast.makeText(this, getString(R.string.keygrab_failed, reason), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 
     private fun mousePresent() = android.view.InputDevice.getDeviceIds().any { id ->
         val d = android.view.InputDevice.getDevice(id) ?: return@any false
@@ -496,6 +515,7 @@ class MainActivity : AppCompatActivity(), HomeScreen.Actions {
         }
         immersive(next == Screen.WINDOWS)
         updateCapture()
+        updateKeyGrab()
         if (next == Screen.WINDOWS) GameSettings.watchHeat(this) else GameSettings.stopHeat()
         if (next != Screen.WINDOWS) GamepadInput.stopAllRumble()
     }
@@ -1550,6 +1570,7 @@ class MainActivity : AppCompatActivity(), HomeScreen.Actions {
         const val TRACKPAD = "trackpadMode"
         const val GAME_SPEED = "gameMouseSpeed"
         const val FPS_HUD = "fpsHud"
+        const val ROOT_KEYBOARD = "rootKeyboard"
         private const val EXTRA_PREPARE_ISO = "prepareIso"
         val HOST_KEYS = setOf(
             KeyEvent.KEYCODE_BACK,

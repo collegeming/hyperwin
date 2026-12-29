@@ -635,6 +635,11 @@ class HomeScreen(
                 ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }
         }.keepVisibleWhenCollapsed(),
+        Ui.switchRow(ctx, ctx.getString(R.string.home_root_keyboard),
+            ctx.getString(R.string.home_root_keyboard_summary),
+            prefs.getBoolean(MainActivity.ROOT_KEYBOARD, false)) { on ->
+            prefs.edit().putBoolean(MainActivity.ROOT_KEYBOARD, on).apply()
+        }.keepVisibleWhenCollapsed(),
         Ui.switchRow(ctx, ctx.getString(R.string.home_rumble), ctx.getString(R.string.home_rumble_summary),
             prefs.getBoolean(GamepadInput.RUMBLE, true)) { on ->
             prefs.edit().putBoolean(GamepadInput.RUMBLE, on).apply()
