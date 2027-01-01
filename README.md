@@ -74,3 +74,7 @@ HyperWin also ships code from these projects. Each one's license is in the app u
 - [WinFsp](https://github.com/winfsp/winfsp) by Bill Zissimopoulos. Phone storage as drives in Windows.
 - [wimlib](https://wimlib.net), [NTFS-3G](https://github.com/tuxera/ntfs-3g), [hivex](https://github.com/libguestfs/hivex) and [cJSON](https://github.com/DaveGamble/cJSON). They build the Windows disk from an ISO on the phone.
 - [Shizuku](https://github.com/RikkaApps/Shizuku) by RikkaApps and [AndroidHiddenApiBypass](https://github.com/LSPosed/AndroidHiddenApiBypass) by LSPosed. They let the app ask for the virtual machine permission.
+
+## License
+
+HyperWin's own code is under the [MIT License](LICENSE). Bundled and third-party parts keep their own licenses.
