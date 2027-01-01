@@ -1,0 +1,196 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 主界面：启动按钮和状态。 -->
+    <string name="home_start_windows">启动 Windows</string>
+    <string name="home_shut_down">关机</string>
+    <string name="home_restart_note">核心数和内存会在下次启动 Windows 时生效。使用 HyperWin 屏幕驱动时，屏幕尺寸更改会立即生效；否则将在下次启动时生效。</string>
+    <string name="home_windows">Windows</string>
+    <string name="home_return_to_windows">返回 Windows</string>
+
+    <!-- 设置分组的展开/收起按钮。 -->
+    <string name="home_show_fewer_settings">%1$s：收起设置</string>
+    <string name="home_show_more_settings">%1$s：显示更多设置</string>
+
+    <!-- 机器规格。 -->
+    <string name="home_core_one">1 个核心</string>
+    <string name="home_core_count">%1$d 个核心</string>
+    <string name="home_specs_line">"%1$s  ·  %2$s  ·  内存 %3$s"</string>
+
+    <!-- 显示。 -->
+    <string name="home_section_display">显示</string>
+    <string name="home_aspect_ratio">屏幕比例</string>
+    <string name="home_windows_screen_shape">Windows 屏幕比例</string>
+    <string name="home_cancel">取消</string>
+    <string name="home_size_label">"%1$s  ·  %2$s\n其他尺寸可在 Windows 的显示设置中选择。新的屏幕比例会在一秒内于 Windows 中生效。"</string>
+    <string name="home_this_phone_ratio">此手机（%1$d:%2$d）</string>
+    <string name="home_limit_to_screen_refresh">限制为屏幕刷新率</string>
+    <string name="home_limit_to_screen_refresh_summary">全屏游戏按手机屏幕的每次刷新绘制一帧。更流畅，发热更低。关闭后由游戏自行决定，可能绘制看不到的帧。</string>
+    <string name="home_keep_phone_cool">防止手机过热</string>
+    <string name="home_keep_phone_cool_summary">手机发热时，屏幕会降至 60 Hz 直到温度回落。Windows 会保持启动时的刷新率，直到重启。关闭后仅给出提示。</string>
+    <string name="home_fastest_cores">为游戏使用最快的核心</string>
+    <string name="home_fastest_cores_summary">将 Windows 的帧线程绑定到最快的 CPU 核心，并将 DXVK/驱动的图形工作线程绑定到中等核心。在手机性能受限时可能有帮助，但更耗电。过热或处于省电模式时暂停。立即生效。</string>
+    <string name="home_fast_submit_core">将 Vulkan/DXVK 提交线程绑定到最快核心（实验性）</string>
+    <string name="home_fast_submit_core_summary">将主机 Vulkan 服务线程和 DXVK 的 GPU 提交工作线程绑定到检测到的最快 CPU 核心。可能有助于 CPU 受限的游戏，但可能更耗电。过热或处于省电模式时暂停。默认关闭。</string>
+
+    <!-- 图形：层与驱动。 -->
+    <string name="home_section_graphics">图形</string>
+    <string name="home_status_games_use">游戏现在使用 %1$s。使用 GPU 栈的游戏需要重启；桌面仍使用手机自带的驱动。</string>
+    <string name="home_use_app_own_x_question">改用应用自带的 %1$s？</string>
+    <string name="home_remove_x_question">移除 %1$s？</string>
+    <string name="home_can_add_again">之后可以从其文件再次添加。</string>
+    <string name="home_use_app_own">改用应用自带的</string>
+    <string name="home_remove">移除</string>
+    <string name="home_drag_x_up_down">上下拖动 %1$s</string>
+    <string name="home_label_added_file">%1$s（已添加的文件）</string>
+    <string name="home_layer_summary_builtin">%1$s，sha1 %2$s。用来代替应用自带的版本。</string>
+    <string name="home_layer_summary_added">%1$s，sha1 %2$s。从文件添加的层。</string>
+    <string name="home_layer_vortek_summary">Winlator 的 Vulkan 兼容层。DXVK 和 vkd3d-proton 在 Mali 及部分其他 GPU 上需要它。包含 BC 纹理解码。</string>
+    <string name="home_layer_bcn_summary">解码驱动不支持的压缩 BC 纹理。</string>
+    <string name="home_layer_fsr1_summary">AMD FSR 1.0。在游戏放大到屏幕时锐化画面，支持全屏和多种窗口模式。降低游戏内分辨率可提升速度。</string>
+    <string name="home_layer_malivk_summary">应用内置的 MaliVK。</string>
+    <string name="home_layer_phone_summary">此手机自带的驱动。</string>
+    <string name="home_layer_added_driver_summary">从文件添加的驱动。</string>
+    <string name="home_kind_layer">层。</string>
+    <string name="home_kind_driver">驱动。</string>
+    <string name="home_configure_x">配置 %1$s</string>
+    <string name="home_status_settings_applied">%1$s 设置已应用。使用 GPU 栈的游戏已重启；桌面继续运行。</string>
+    <string name="home_remove_x">移除 %1$s</string>
+    <string name="home_x_on">%1$s：开启</string>
+    <string name="home_graphics_intro">这些 Vulkan 层和驱动仅作用于游戏。Windows 桌面仍使用手机自带的驱动。</string>
+    <string name="home_add_layer_or_driver">添加层或驱动</string>
+    <string name="home_add_layer_or_driver_summary">可以是 .so 文件，或包含 .so 的 .zip：Vulkan 驱动（如 Turnip）或层（如 MaliVK）。层的文件名与应用自带文件相同时会替换它。</string>
+    <string name="home_add_dxvk_file">添加 DXVK 文件</string>
+    <string name="home_add_dxvk_file_summary">为 HyperWin 构建的 Direct3D 层：包含 meta.json 和 libdxvk_*.so 的 .zip（可用 gpu/host/hwd3d/build.sh 生成）。</string>
+    <string name="home_graphics_layers_hint">已启用的层按从上到下的顺序运行，位于唯一启用的驱动之上。拖动可调整顺序。更改会重启使用 GPU 栈的游戏；桌面继续运行。</string>
+    <string name="home_status_opengl_backend">手机 OpenGL 后端已设为 %1$s，Windows 无需更改。重启 OpenGL 应用后生效；桌面不受影响。</string>
+    <string name="home_opengl_renderer">OpenGL 渲染器</string>
+    <string name="home_opengl_renderer_summary">手机在 Vulkan 上运行 Zink 或在 GLES 上运行 Gladio 时，Windows 都使用 HyperWin 提供的单一 OpenGL ICD。请直接在手机上切换；重启 OpenGL 应用后生效。</string>
+    <string name="home_desktop_dxvk">桌面：%1$s（内置）</string>
+    <string name="home_desktop_dxvk_summary">手机自带的驱动，无附加组件</string>
+    <string name="home_games_dxvk">游戏：%1$s</string>
+    <string name="home_dxvk_default_summary">游戏默认（内置）。</string>
+    <string name="home_dxvk_added_summary">从文件添加。仅影响游戏。</string>
+    <string name="home_status_games_dxvk_changed">游戏现在使用 %1$s。桌面仍使用 %2$s。</string>
+    <string name="home_games_dxvk_on">游戏 %1$s：开启</string>
+
+    <!-- 图形：着色器缓存。 -->
+    <string name="home_shader_cache_empty">为空。游戏会在运行过程中构建着色器缓存。</string>
+    <string name="home_manage">管理</string>
+    <string name="home_shader_cache">着色器缓存</string>
+    <string name="home_shader_cache_windows_running">删除缓存前请先关闭 Windows；渲染器可能仍在写入缓存。</string>
+    <string name="home_shader_cache_info">每个游戏都有独立的缓存。Windows 未报告程序路径时使用共享缓存。</string>
+    <string name="home_shader_cache_none">暂无已编译的着色器缓存。</string>
+    <string name="home_shared">共享</string>
+    <string name="home_programs_without_known_path">未知路径的程序</string>
+    <string name="home_per_game_shader_cache">各游戏独立的着色器缓存</string>
+    <string name="home_delete_x_shader_cache">删除 %1$s 着色器缓存</string>
+    <string name="home_delete_x_cache_question">删除 %1$s 缓存？</string>
+    <string name="home_shader_cache_recompile_single">下次运行时将重新编译这些着色器。</string>
+    <string name="home_delete">删除</string>
+    <string name="home_shader_caches">着色器缓存</string>
+    <string name="home_close">关闭</string>
+    <string name="home_delete_all">全部删除</string>
+    <string name="home_delete_all_shader_caches_question">删除全部着色器缓存？</string>
+    <string name="home_delete_all_shader_caches_message">所有游戏的缓存和共享缓存都将被删除。下次运行时将重新编译着色器。</string>
+    <string name="home_cache_under_1mb">不足 1 MB</string>
+
+    <!-- 触摸和鼠标。 -->
+    <string name="home_section_touch_mouse">触控和鼠标</string>
+    <string name="home_trackpad_mode">触控板模式</string>
+    <string name="home_trackpad_mode_summary">屏幕会像笔记本电脑的触控板一样移动鼠标，游戏中也一样：点按即单击，点按并拖动，双指滚动。Windows 的触摸键盘仍可点按操作。关闭后作为触摸屏使用。</string>
+    <string name="home_rumble">振动</string>
+    <string name="home_rumble_summary">游戏的振动会传给手柄，并按下方设置传给手机。关闭后完全不振动。</string>
+    <string name="home_player1_rumble">玩家 1 的振动输出到手机</string>
+    <string name="home_player1_rumble_summary">自动：玩家 1 的手柄没有马达时（如多数夹持式手柄）由手机输出。使用媒体振动强度。</string>
+    <string name="home_auto">自动</string>
+    <string name="home_phone">手机</string>
+    <string name="home_controller_only">仅手柄</string>
+    <string name="home_player1_controller">玩家 1 的手柄</string>
+    <string name="home_player1_controller_summary">Xbox 手柄兼容的游戏最多。DualShock 4 增加了陀螺仪瞄准：在 Steam、SDL 游戏以及读取 DualShock 4 体感数据的模拟器中，倾斜手机即可瞄准。其他玩家始终使用 Xbox。</string>
+    <string name="home_mouse_speed">鼠标速度</string>
+    <string name="home_mouse_speed_summary">适用于触控板和插入的鼠标。1x 表示鼠标自身的计数。</string>
+
+    <!-- 网络。 -->
+    <string name="home_section_network">网络</string>
+    <string name="home_lan_mode">使用此手机的 Wi-Fi 地址</string>
+    <string name="home_lan_mode_summary">同一网络中的其他设备可直接访问 Windows。玩局域网游戏时开启。</string>
+
+    <!-- Windows 安装（精简）。 -->
+    <string name="home_section_windows_setup">Windows 安装设置</string>
+    <string name="home_windows_setup_intro">在首次安装 Windows 时生效。用 ISO 构建新虚拟机前请先更改这些设置。</string>
+    <string name="home_db_defender">禁用 Windows Defender</string>
+    <string name="home_db_defender_summary">关闭实时扫描。来自手机驱动器的文件不会被拦截或拖慢。</string>
+    <string name="home_db_updates">禁用 Windows Update</string>
+    <string name="home_db_updates_summary">停止自动更新。在驱动由应用提供的虚拟机中，可节省磁盘、CPU 和网络资源。</string>
+    <string name="home_db_onedrive">移除 OneDrive</string>
+    <string name="home_db_onedrive_summary">首次启动时卸载 OneDrive。</string>
+    <string name="home_db_telemetry">禁用遥测</string>
+    <string name="home_db_telemetry_summary">停止诊断数据服务及其计划任务。</string>
+    <string name="home_db_cortana">禁用 Cortana 和 Copilot</string>
+    <string name="home_db_cortana_summary">关闭 Cortana 搜索和 Windows Copilot。</string>
+    <string name="home_db_superfetch">禁用 Superfetch</string>
+    <string name="home_db_superfetch_summary">停止 SysMain 服务。在虚拟机中可节省磁盘 I/O。</string>
+    <string name="home_db_search">禁用搜索索引</string>
+    <string name="home_db_search_summary">停止 Windows Search 索引器。节省磁盘 I/O。</string>
+    <string name="home_db_background">禁用后台应用</string>
+    <string name="home_db_background_summary">阻止商店应用在后台运行。</string>
+    <string name="home_db_gamebar">禁用 Game Bar</string>
+    <string name="home_db_gamebar_summary">关闭 Xbox Game Bar 和游戏录制。可节省少量开销。</string>
+    <string name="home_db_tips">禁用提示和建议</string>
+    <string name="home_db_tips_summary">阻止 Windows 显示提示、应用建议和锁屏广告。</string>
+
+    <!-- 文件。 -->
+    <string name="home_section_files">文件</string>
+    <string name="home_phone_storage">在 Windows 中访问手机存储</string>
+    <string name="home_phone_storage_summary_allowed">内部存储、SD 卡和 USB 设备会以驱动器形式显示在 Windows 中。</string>
+    <string name="home_phone_storage_summary_need_access">将内部存储、SD 卡和 USB 设备以驱动器形式显示在 Windows 中。需要所有文件的访问权限。</string>
+    <string name="home_fast_drive">高速驱动器（F:）</string>
+    <string name="home_fast_drive_summary">保存在应用内部，让游戏加载更快。卸载 HyperWin 后其中的文件会被删除。</string>
+
+    <!-- 性能。 -->
+    <string name="home_core_count_all">%1$d 个核心（全部）</string>
+    <string name="home_core_count_half">%1$d 个核心（一半）</string>
+    <string name="home_processor_cores_cd">Windows 的处理器核心数</string>
+    <string name="home_processor_cores">处理器核心</string>
+    <string name="home_memory_cd">Windows 的内存大小</string>
+    <string name="home_memory">内存</string>
+    <string name="home_disk_size">磁盘大小</string>
+    <string name="home_disk_size_summary">只能增大。下次启动 Windows 时生效。</string>
+    <string name="home_disk_size_cd">Windows 的磁盘大小</string>
+    <string name="home_cpu_will_apply">Windows 连接后生效</string>
+    <string name="home_experimental_cpu">实验性 CPU 拓扑</string>
+    <string name="home_experimental_cpu_summary">尝试将此手机的 CPU 拓扑传入 Windows，使其能看到小核、中核和大核。可能增加发热和耗电。立即生效，或在 Windows 下次连接时生效。</string>
+    <string name="home_section_performance">性能</string>
+
+    <!-- 启动。 -->
+    <string name="home_section_startup">启动 HyperWin 时</string>
+    <string name="home_open_to">启动时打开</string>
+    <string name="home_settings">设置</string>
+
+    <!-- 高级。 -->
+    <string name="home_section_advanced">高级</string>
+    <string name="home_logs">日志</string>
+    <string name="home_logs_summary">虚拟机启动时的输出。</string>
+    <string name="home_update_drivers">更新 HyperWin 驱动</string>
+    <string name="home_update_drivers_summary">让 Windows 中的 HyperWin 驱动和工具始终与此应用的版本一致。不会改动其他 Windows 驱动。关闭后可使用你自己的版本。下次启动 Windows 时生效。</string>
+    <string name="home_adjust_aspect">随所选 HyperWin 屏幕比例调整</string>
+    <string name="home_adjust_aspect_summary">每当在此更改屏幕比例时，HyperWin Manager 都会将 Windows 显示调整为“屏幕比例”中所选的大小。在此之前，你在 Windows 中选择的大小保持不变。关闭后可在 Windows 中自行设置。下次启动 Windows 时生效。</string>
+    <string name="home_force_stop">强行停止</string>
+    <string name="home_force_stop_summary">立即关闭 Windows，就像直接拔掉电源。</string>
+    <string name="home_force_stop_question">强行停止 Windows？</string>
+    <string name="home_force_stop_message">Windows 中尚未保存的内容都会丢失。Windows 仍有响应时请使用“关机”。</string>
+    <string name="home_repair_drivers">修复 HyperWin 驱动</string>
+    <string name="home_repair_drivers_summary">适用于无法启动的 Windows。更新会在 Windows 启动时自动安装。</string>
+    <string name="home_reinstall_windows">重新安装 Windows</string>
+    <string name="home_reinstall_windows_summary">从 ISO 构建全新的 Windows。新系统准备好后，当前系统会被清除。</string>
+    <string name="home_reinstall_windows_question">重新安装 Windows？</string>
+    <string name="home_reinstall_windows_message">你需要重新选择 ISO 和设置。新系统准备好后，当前 Windows 及其中的文件和程序将被清除。</string>
+    <string name="home_continue">继续</string>
+    <string name="home_update_skipped">HyperWin %1$s。已跳过 %2$s。有更新的 GitHub 版本时会再次询问。</string>
+    <string name="home_check_updates">检查更新</string>
+
+    <!-- 关于。 -->
+    <string name="home_section_about">关于</string>
+    <string name="home_open_source_licenses">开源许可</string>
+    <string name="home_open_source_licenses_summary">HyperWin 使用的项目。</string>
+</resources>

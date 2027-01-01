@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gpu_label_bcn">BC textures</string>
+    <string name="gpu_label_phone_default">Phone default</string>
+
+    <string name="gpu_file_open_failed">That file could not be opened.</string>
+    <string name="gpu_dxvk_dll_archive">That archive contains Windows DLLs, not an Android HwD3D build (libdxvk_*.so). Build one with gpu/host/hwd3d/build.sh.</string>
+    <string name="gpu_dxvk_no_meta">No meta.json in that archive. Make one with gpu/host/hwd3d/build.sh.</string>
+    <string name="gpu_dxvk_abi_mismatch">Built for HwD3D ABI %1$d; this app speaks %2$d. Build it again with the app\'s patch.</string>
+    <string name="gpu_dxvk_missing_libs">That archive has no libdxvk_dxgi.so and libdxvk_d3d11.so.</string>
+
+    <string name="gpu_layer_read_failed">That file could not be read.</string>
+    <string name="gpu_layer_zip_too_big">That zip is too big.</string>
+    <string name="gpu_zip_no_so">That zip has no .so file.</string>
+    <string name="gpu_zip_multiple_layers">That zip holds more than one layer.</string>
+    <string name="gpu_layer_not_so">A layer is a .so file.</string>
+    <string name="gpu_layer_reserved_name">%1$s is a name the app keeps for itself.</string>
+    <string name="gpu_layer_driver_name_conflict">A driver file already has the name %1$s.</string>
+    <string name="gpu_layer_not_arm64">That is not an arm64 Android library.</string>
+    <string name="gpu_layer_no_vk_icd">That library has no vk_icdGetInstanceProcAddr.</string>
+    <string name="gpu_layer_not_chain">That library does not follow HyperWin\'s layer chain.</string>
+    <string name="gpu_layer_no_symbol">That layer library does not export %1$s.</string>
+    <string name="gpu_layer_store_failed">The layer could not be stored.</string>
+
+    <string name="gpu_describe_layers_over_driver">%1$s over %2$s</string>
+    <string name="gpu_cache_under_1mb">under 1 MB</string>
+    <string name="gpu_cache_game_one">1 game</string>
+    <string name="gpu_cache_game_count">%1$d games</string>
+    <string name="gpu_cache_shared">Shared</string>
+</resources>

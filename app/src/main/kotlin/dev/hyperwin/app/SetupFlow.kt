@@ -42,38 +42,38 @@ class SetupFlow(
     }
     private val page = FrameLayout(ctx)
     private val bar = LinearProgressIndicator(ctx).apply { max = 100; trackCornerRadius = ctx.dp(2) }
-    private val back: MaterialButton = Ui.button(ctx, "Back", M.attr.materialButtonOutlinedStyle) { go(step - 1) }
-    private val next: MaterialButton = Ui.button(ctx, "Next") { advance() }
+    private val back: MaterialButton = Ui.button(ctx, ctx.getString(R.string.shell_back), M.attr.materialButtonOutlinedStyle) { go(step - 1) }
+    private val next: MaterialButton = Ui.button(ctx, ctx.getString(R.string.shell_next)) { advance() }
 
     // Page controls that outlive a page change.
     private var isoRow: LinearLayout? = null
-    private val edition = Ui.field(ctx, "Windows edition number", machine.imageIndex.toString(), InputType.TYPE_CLASS_NUMBER)
-    private val user = Ui.field(ctx, "User name", machine.username, InputType.TYPE_CLASS_TEXT)
-    private val password = Ui.field(ctx, "Password (optional)", machine.password,
+    private val edition = Ui.field(ctx, ctx.getString(R.string.shell_setup_edition_hint), machine.imageIndex.toString(), InputType.TYPE_CLASS_NUMBER)
+    private val user = Ui.field(ctx, ctx.getString(R.string.shell_setup_username_hint), machine.username, InputType.TYPE_CLASS_TEXT)
+    private val password = Ui.field(ctx, ctx.getString(R.string.shell_setup_password_hint), machine.password,
         InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
     private val progressBar = LinearProgressIndicator(ctx).apply { max = 100; trackCornerRadius = ctx.dp(4); trackThickness = ctx.dp(8) }
     private val progressPercent = Ui.text(ctx, M.attr.textAppearanceDisplayMedium, M.attr.colorPrimary, "0%")
-    private val progressMessage = Ui.text(ctx, M.attr.textAppearanceBodyLarge, M.attr.colorOnSurfaceVariant, "Getting ready").apply {
+    private val progressMessage = Ui.text(ctx, M.attr.textAppearanceBodyLarge, M.attr.colorOnSurfaceVariant, ctx.getString(R.string.shell_setup_getting_ready)).apply {
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
 
     private class Page(val title: String, val text: String, val next: String, val content: () -> View)
 
     private val pages = listOf(
-        Page("Windows, on your phone",
-            "HyperWin builds a Windows 11 disk from an ISO file you provide, then runs it right here. It takes about fifteen minutes, once.",
-            "Get started") { welcome() },
-        Page("Choose your Windows ISO",
-            "Pick a Windows 11 ARM64 ISO file from this phone. HyperWin only reads it. Nothing is changed.",
-            "Next") { isoPage() },
-        Page("Give Windows some room",
-            "More cores and memory make Windows faster. The disk only uses phone storage as Windows fills it.",
-            "Next") { resources() },
-        Page("Create your Windows account",
-            "This is the account Windows signs in with. You can leave the password empty.",
-            "Set up Windows") { account() },
-        Page("Setting up Windows",
-            "Keep HyperWin open. Windows starts by itself when this is done, and finishes its own setup over a few restarts.",
+        Page(ctx.getString(R.string.shell_setup_welcome_title),
+            ctx.getString(R.string.shell_setup_welcome_text),
+            ctx.getString(R.string.shell_setup_get_started)) { welcome() },
+        Page(ctx.getString(R.string.shell_setup_iso_title),
+            ctx.getString(R.string.shell_setup_iso_text),
+            ctx.getString(R.string.shell_next)) { isoPage() },
+        Page(ctx.getString(R.string.shell_setup_resources_title),
+            ctx.getString(R.string.shell_setup_resources_text),
+            ctx.getString(R.string.shell_next)) { resources() },
+        Page(ctx.getString(R.string.shell_setup_account_title),
+            ctx.getString(R.string.shell_setup_account_text),
+            ctx.getString(R.string.shell_setup_set_up_windows)) { account() },
+        Page(ctx.getString(R.string.shell_setup_progress_title),
+            ctx.getString(R.string.shell_setup_progress_text),
             "") { progress() },
     )
 
@@ -117,9 +117,9 @@ class SetupFlow(
         step = to.coerceIn(0, pages.lastIndex)
         val p = pages[step]
         stepLabel.text = when (step) {
-            0 -> "WELCOME"
-            pages.lastIndex -> "ALMOST THERE"
-            else -> "STEP $step OF ${pages.size - 2}"
+            0 -> ctx.getString(R.string.shell_setup_step_welcome)
+            pages.lastIndex -> ctx.getString(R.string.shell_setup_step_almost)
+            else -> ctx.getString(R.string.shell_setup_step_of, step, pages.size - 2)
         }
         headline.text = p.title
         body.text = p.text
@@ -135,8 +135,8 @@ class SetupFlow(
 
     private fun advance() {
         val error = when (step) {
-            1 -> if (machine.source.isEmpty()) "Choose a Windows ISO file first." else null
-            3 -> if (user.second.text.isNullOrBlank()) "Enter a user name." else null
+            1 -> if (machine.source.isEmpty()) ctx.getString(R.string.shell_setup_error_choose_iso) else null
+            3 -> if (user.second.text.isNullOrBlank()) ctx.getString(R.string.shell_setup_error_enter_username) else null
             else -> null
         }
         if (error != null) {
@@ -153,7 +153,7 @@ class SetupFlow(
     private fun startPrepare() {
         working = true
         go(pages.lastIndex)
-        showProgress(0, "Getting ready")
+        showProgress(0, ctx.getString(R.string.shell_setup_getting_ready))
         onPrepare(machine)
     }
 
@@ -187,19 +187,19 @@ class SetupFlow(
         problem.text = ""
     }
 
-    private fun welcome() = Ui.section(ctx, "What happens next",
-        Ui.row(ctx, "Choose your Windows ISO", "A Windows 11 ARM64 image you downloaded."),
-        Ui.row(ctx, "Pick cores, memory and disk size", "You can change cores and memory later."),
-        Ui.row(ctx, "Create your account", "Then HyperWin does the rest."),
+    private fun welcome() = Ui.section(ctx, ctx.getString(R.string.shell_setup_next_steps_title),
+        Ui.row(ctx, ctx.getString(R.string.shell_setup_iso_title), ctx.getString(R.string.shell_setup_next_step_iso_text)),
+        Ui.row(ctx, ctx.getString(R.string.shell_setup_next_step_hardware_title), ctx.getString(R.string.shell_setup_next_step_hardware_text)),
+        Ui.row(ctx, ctx.getString(R.string.shell_setup_next_step_account_title), ctx.getString(R.string.shell_setup_next_step_account_text)),
     )
 
     private fun isoPage(): View {
         (edition.first.parent as? LinearLayout)?.removeView(edition.first)
-        edition.first.helperText = "1 is right for most ISO files."
-        val row = Ui.row(ctx, "Selected file", machine.sourceName.ifEmpty { "None yet" }).also { isoRow = it }
+        edition.first.helperText = ctx.getString(R.string.shell_setup_iso_helper)
+        val row = Ui.row(ctx, ctx.getString(R.string.shell_setup_selected_file), machine.sourceName.ifEmpty { ctx.getString(R.string.shell_setup_none_yet) }).also { isoRow = it }
         return Ui.column(ctx,
-            Ui.section(ctx, "ISO file", row),
-            Ui.button(ctx, "Choose ISO file", M.attr.materialButtonOutlinedStyle, R.drawable.ic_folder) { pickIso() }.spaced(16, Ui.WRAP),
+            Ui.section(ctx, ctx.getString(R.string.shell_setup_iso_section), row),
+            Ui.button(ctx, ctx.getString(R.string.shell_setup_choose_iso), M.attr.materialButtonOutlinedStyle, R.drawable.ic_folder) { pickIso() }.spaced(16, Ui.WRAP),
             edition.first.spaced(24),
         )
     }
@@ -207,10 +207,10 @@ class SetupFlow(
     private fun gb(mb: Int) = if (mb % 1024 == 0) "${mb / 1024} GB" else "%.1f GB".format(mb / 1024f)
 
     private fun coreLabel(count: Int): String = when {
-        count <= 1 -> "1 core"
-        count >= hostCores -> "$hostCores cores (all)"
-        hostCores >= 4 && count == hostCores / 2 -> "$count cores (half)"
-        else -> "$count cores"
+        count <= 1 -> ctx.getString(R.string.shell_setup_cores_one)
+        count >= hostCores -> ctx.getString(R.string.shell_setup_cores_all, hostCores)
+        hostCores >= 4 && count == hostCores / 2 -> ctx.getString(R.string.shell_setup_cores_half, count)
+        else -> ctx.getString(R.string.shell_setup_cores, count)
     }
 
     private fun resources(): View {
@@ -221,26 +221,26 @@ class SetupFlow(
         val diskMax = Machine.MIN_DISK_GB + (minOf(256, maxOf(Machine.MIN_DISK_GB + 8, freeGb - 4)) - Machine.MIN_DISK_GB) / 8 * 8
         machine.diskSizeGb = machine.diskSizeGb.coerceIn(Machine.MIN_DISK_GB, diskMax)
         val diskValue = Ui.text(ctx, M.attr.textAppearanceBodyLarge, M.attr.colorPrimary, "${machine.diskSizeGb} GB")
-        return Ui.section(ctx, "Machine",
-            Ui.row(ctx, "Processor cores", "", coreValue).apply { minimumHeight = ctx.dp(40) },
+        return Ui.section(ctx, ctx.getString(R.string.shell_setup_machine_section),
+            Ui.row(ctx, ctx.getString(R.string.shell_setup_processor_cores), "", coreValue).apply { minimumHeight = ctx.dp(40) },
             Ui.slider(ctx, 1f, maxOf(2, hostCores).toFloat(), 1f, clampedCores.toFloat(), { coreLabel(it.toInt()) }) {
                 machine.cpuCount = it.toInt().coerceIn(1, hostCores.coerceAtLeast(1))
                 coreValue.text = coreLabel(machine.cpuCount)
             }.apply {
-                contentDescription = "Processor cores for Windows"
+                contentDescription = ctx.getString(R.string.shell_setup_processor_cores_desc)
                 isEnabled = hostCores > 1
                 setPadding(ctx.dp(12), 0, ctx.dp(12), 0)
             },
-            Ui.row(ctx, "Memory", "", memoryValue).apply { minimumHeight = ctx.dp(40) },
+            Ui.row(ctx, ctx.getString(R.string.shell_setup_memory), "", memoryValue).apply { minimumHeight = ctx.dp(40) },
             Ui.slider(ctx, Machine.MIN_MEMORY_MB.toFloat(), HomeScreen.maxMemoryMb(ctx).toFloat(), 512f, machine.memoryMb.toFloat(), { gb(it.toInt()) }) {
                 machine.memoryMb = it.toInt()
                 memoryValue.text = gb(machine.memoryMb)
-            }.apply { contentDescription = "Memory for Windows"; setPadding(ctx.dp(12), 0, ctx.dp(12), 0) },
-            Ui.row(ctx, "Disk size", "$freeGb GB free on this phone", diskValue).apply { minimumHeight = ctx.dp(40) },
+            }.apply { contentDescription = ctx.getString(R.string.shell_setup_memory_desc); setPadding(ctx.dp(12), 0, ctx.dp(12), 0) },
+            Ui.row(ctx, ctx.getString(R.string.shell_setup_disk_size), ctx.getString(R.string.shell_setup_free_space, freeGb), diskValue).apply { minimumHeight = ctx.dp(40) },
             Ui.slider(ctx, Machine.MIN_DISK_GB.toFloat(), diskMax.toFloat(), 8f, machine.diskSizeGb.toFloat(), { "${it.toInt()} GB" }) {
                 machine.diskSizeGb = it.toInt()
                 diskValue.text = "${machine.diskSizeGb} GB"
-            }.apply { contentDescription = "Disk size for Windows"; setPadding(ctx.dp(12), 0, ctx.dp(12), ctx.dp(8)) },
+            }.apply { contentDescription = ctx.getString(R.string.shell_setup_disk_size_desc); setPadding(ctx.dp(12), 0, ctx.dp(12), ctx.dp(8)) },
         )
     }
 

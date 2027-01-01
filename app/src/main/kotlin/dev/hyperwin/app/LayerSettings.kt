@@ -53,7 +53,7 @@ internal object LayerSettings {
             }
         }.getOrNull() ?: return null
         val layerJson = json.optJSONObject("layer") ?: return null
-        val layerName = bounded(layerJson.optString("name"), 128).ifEmpty { entry.label }
+        val layerName = bounded(layerJson.optString("name"), 128).ifEmpty { entry.label(ctx) }
         val features = layerJson.optJSONObject("features") ?: return null
         val settings = ArrayList<Setting>()
         parseSettings(features.optJSONArray("settings"), layerName, settings)
