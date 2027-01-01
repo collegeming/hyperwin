@@ -25,10 +25,7 @@ data class Machine(
     var testSigning: Boolean = true,
     /** Guest uses the phone's own Wi-Fi address instead of a private NAT address. */
     var lanMode: Boolean = false,
-    /** Debloat toggles applied at first boot (setup.c). Each defaults to on for a gaming VM. */
-    var dbDefender: Boolean = true,
-    var dbUpdates: Boolean = true,
-    var dbOneDrive: Boolean = true,
+    /** Reversible tuning applied by debloat.ps1 at the first interactive logon only. */
     var dbTelemetry: Boolean = true,
     var dbCortana: Boolean = true,
     var dbSuperfetch: Boolean = true,
@@ -76,9 +73,6 @@ data class Machine(
             .put("computerName", computerName)
             .put("testSigning", testSigning)
             .put("lanMode", lanMode)
-            .put("dbDefender", dbDefender)
-            .put("dbUpdates", dbUpdates)
-            .put("dbOneDrive", dbOneDrive)
             .put("dbTelemetry", dbTelemetry)
             .put("dbCortana", dbCortana)
             .put("dbSuperfetch", dbSuperfetch)
@@ -123,9 +117,6 @@ data class Machine(
                 computerName = d.optString("computerName", "HYPERWIN"),
                 testSigning = d.optBoolean("testSigning", true),
                 lanMode = d.optBoolean("lanMode", false),
-                dbDefender = d.optBoolean("dbDefender", true),
-                dbUpdates = d.optBoolean("dbUpdates", true),
-                dbOneDrive = d.optBoolean("dbOneDrive", true),
                 dbTelemetry = d.optBoolean("dbTelemetry", true),
                 dbCortana = d.optBoolean("dbCortana", true),
                 dbSuperfetch = d.optBoolean("dbSuperfetch", true),

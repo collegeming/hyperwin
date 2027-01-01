@@ -121,27 +121,21 @@
 
     <!-- Windows 安装（精简）。 -->
     <string name="home_section_windows_setup">Windows 安装设置</string>
-    <string name="home_windows_setup_intro">在首次安装 Windows 时生效。用 ISO 构建新虚拟机前请先更改这些设置。</string>
-    <string name="home_db_defender">禁用 Windows Defender</string>
-    <string name="home_db_defender_summary">关闭实时扫描。来自手机驱动器的文件不会被拦截或拖慢。</string>
-    <string name="home_db_updates">禁用 Windows Update</string>
-    <string name="home_db_updates_summary">停止自动更新。在驱动由应用提供的虚拟机中，可节省磁盘、CPU 和网络资源。</string>
-    <string name="home_db_onedrive">移除 OneDrive</string>
-    <string name="home_db_onedrive_summary">首次启动时卸载 OneDrive。</string>
-    <string name="home_db_telemetry">禁用遥测</string>
-    <string name="home_db_telemetry_summary">停止诊断数据服务及其计划任务。</string>
-    <string name="home_db_cortana">禁用 Cortana 和 Copilot</string>
-    <string name="home_db_cortana_summary">关闭 Cortana 搜索和 Windows Copilot。</string>
+    <string name="home_windows_setup_intro">仅在新系统首次登录时应用。保留 Defender、Windows 更新和 OneDrive。结果和还原备份位于 C:\\HyperWin\\Tuning。</string>
+    <string name="home_db_telemetry">停用诊断数据服务</string>
+    <string name="home_db_telemetry_summary">停止 DiagTrack 服务并禁用其自动启动。</string>
+    <string name="home_db_cortana">限制 Cortana 和旧版 Copilot</string>
+    <string name="home_db_cortana_summary">设置 Windows 搜索和 Copilot 策略，不卸载单独安装的应用。</string>
     <string name="home_db_superfetch">禁用 Superfetch</string>
     <string name="home_db_superfetch_summary">停止 SysMain 服务。在虚拟机中可节省磁盘 I/O。</string>
     <string name="home_db_search">禁用搜索索引</string>
     <string name="home_db_search_summary">停止 Windows Search 索引器。节省磁盘 I/O。</string>
     <string name="home_db_background">禁用后台应用</string>
-    <string name="home_db_background_summary">阻止商店应用在后台运行。</string>
-    <string name="home_db_gamebar">禁用 Game Bar</string>
-    <string name="home_db_gamebar_summary">关闭 Xbox Game Bar 和游戏录制。可节省少量开销。</string>
+    <string name="home_db_background_summary">限制支持此设置的商店应用在后台运行，可能影响通知。</string>
+    <string name="home_db_gamebar">关闭 Game Bar 录制</string>
+    <string name="home_db_gamebar_summary">关闭当前用户的游戏捕获和录制，不卸载 Game Bar。</string>
     <string name="home_db_tips">禁用提示和建议</string>
-    <string name="home_db_tips_summary">阻止 Windows 显示提示、应用建议和锁屏广告。</string>
+    <string name="home_db_tips_summary">减少 Windows 提示、应用建议和推广内容。</string>
 
     <!-- 文件。 -->
     <string name="home_section_files">文件</string>

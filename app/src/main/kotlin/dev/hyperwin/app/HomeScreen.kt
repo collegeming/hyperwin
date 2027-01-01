@@ -86,7 +86,6 @@ class HomeScreen(
             "display" to display(machine),
             "graphics" to graphics(),
             "input" to input(),
-            "debloat" to debloat(machine),
             "network" to network(machine),
             "files" to files(),
             "performance" to performance(machine),
@@ -671,52 +670,6 @@ class HomeScreen(
             machine.save()
             GuestAgent.setLanMode(on)
         }.keepVisibleWhenCollapsed())
-
-    /**
-     * Debloat toggles: things a gaming VM does not need. Applied at first boot by hwmanager,
-     * which reads C:\HyperWin\debloat.cfg written during machine prep. Changes here are saved
-     * to the machine and take effect the next time Windows is installed from an ISO.
-     */
-    private fun debloat(machine: Machine): View {
-        fun db(label: Int, summary: Int, get: () -> Boolean, set: (Boolean) -> Unit) =
-            Ui.switchRow(ctx, ctx.getString(label), ctx.getString(summary), get()) { on -> set(on); machine.save() }
-        return Ui.section(ctx, ctx.getString(R.string.home_section_windows_setup),
-            Ui.text(ctx, M.attr.textAppearanceBodySmall, M.attr.colorOnSurfaceVariant,
-                ctx.getString(R.string.home_windows_setup_intro)).apply {
-                setPadding(ctx.dp(20), ctx.dp(14), ctx.dp(20), ctx.dp(8))
-            },
-            db(R.string.home_db_defender,
-                R.string.home_db_defender_summary,
-                { machine.dbDefender }) { machine.dbDefender = it },
-            db(R.string.home_db_updates,
-                R.string.home_db_updates_summary,
-                { machine.dbUpdates }) { machine.dbUpdates = it },
-            db(R.string.home_db_onedrive,
-                R.string.home_db_onedrive_summary,
-                { machine.dbOneDrive }) { machine.dbOneDrive = it },
-            db(R.string.home_db_telemetry,
-                R.string.home_db_telemetry_summary,
-                { machine.dbTelemetry }) { machine.dbTelemetry = it },
-            db(R.string.home_db_cortana,
-                R.string.home_db_cortana_summary,
-                { machine.dbCortana }) { machine.dbCortana = it },
-            db(R.string.home_db_superfetch,
-                R.string.home_db_superfetch_summary,
-                { machine.dbSuperfetch }) { machine.dbSuperfetch = it },
-            db(R.string.home_db_search,
-                R.string.home_db_search_summary,
-                { machine.dbSearch }) { machine.dbSearch = it },
-            db(R.string.home_db_background,
-                R.string.home_db_background_summary,
-                { machine.dbBackground }) { machine.dbBackground = it },
-            db(R.string.home_db_gamebar,
-                R.string.home_db_gamebar_summary,
-                { machine.dbGameBar }) { machine.dbGameBar = it },
-            db(R.string.home_db_tips,
-                R.string.home_db_tips_summary,
-                { machine.dbTips }) { machine.dbTips = it },
-        )
-    }
 
     private fun files() = Ui.section(ctx, ctx.getString(R.string.home_section_files),
         Ui.switchRow(ctx, ctx.getString(R.string.home_phone_storage),

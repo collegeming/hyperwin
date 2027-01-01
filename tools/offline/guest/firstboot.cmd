@@ -25,10 +25,13 @@ certutil -addstore -f TrustedPublisher C:\HyperWin\hyperwin-pkg.cer
 rem Guest agent: network (Wintun over vsock to the app), commands and file copies.
 sc create HyperWinAgent binPath= "C:\HyperWin\hwagent.exe" start= auto DisplayName= "HyperWin guest agent"
 sc failure HyperWinAgent reset= 60 actions= restart/2000/restart/2000/restart/2000
+rem Apply the first-logon choices before driver sync starts. A tuning failure must not block setup.
+if exist C:\HyperWin\debloat.cmd (
+    call C:\HyperWin\debloat.cmd
+) else (
+    echo HyperWin tuning skipped: missing debloat.cmd
+)
 sc start HyperWinAgent
-
-rem Debloat: apply the toggles the user chose in the app (debloat.cfg, written by machine prep).
-if exist C:\HyperWin\debloat.cmd call C:\HyperWin\debloat.cmd
 
 rem GPU: Vulkan over the shared window, rendered by the phone (gpu/README.md), and the rest of the
 rem HyperWin drivers, sound among them.
