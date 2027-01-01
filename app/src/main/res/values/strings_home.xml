@@ -98,6 +98,10 @@
     <string name="home_section_touch_mouse">Touch and mouse</string>
     <string name="home_trackpad_mode">Trackpad mode</string>
     <string name="home_trackpad_mode_summary">The screen works as a laptop touchpad that moves the mouse, in games too: tap to click, tap and drag, two fingers to scroll. Windows\' touch keyboard still takes taps. Off: it is a touch screen.</string>
+    <string name="home_immersive_keys">Windows keyboard shortcuts first</string>
+    <string name="home_immersive_keys_on">On. Win+E, Alt+Tab and other hardware shortcuts go to Windows while it is showing.</string>
+    <string name="home_immersive_keys_off">Off. Tap to enable HyperWin\'s accessibility key filter; Android handles those shortcuts until then.</string>
+    <string name="home_immersive_keys_settings">Open Accessibility settings</string>
     <string name="home_rumble">Rumble</string>
     <string name="home_rumble_summary">Games\' rumble reaches the controllers, and the phone as set below. Off: no rumble at all.</string>
     <string name="home_player1_rumble">Player 1 rumble on the phone</string>

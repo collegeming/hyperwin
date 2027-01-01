@@ -234,6 +234,7 @@ class MainActivity : AppCompatActivity(), HomeScreen.Actions {
     override fun onCreate(savedInstanceState: Bundle?) {
         DynamicColors.applyToActivityIfAvailable(this)
         super.onCreate(savedInstanceState)
+        KeyFilter.host = this
         WindowCompat.setDecorFitsSystemWindows(window, false)
         VsockInput.touchMode = if (prefs.getBoolean(TRACKPAD, false)) VsockInput.TouchMode.TRACKPAD else VsockInput.TouchMode.TOUCH
         VsockInput.gameSpeed = prefs.getFloat(GAME_SPEED, 1f)
@@ -396,6 +397,8 @@ class MainActivity : AppCompatActivity(), HomeScreen.Actions {
         if (AvfLaunch.machine != null) guestDisplay.vmStarted(AvfLaunch.sharedWindow)
         followSize.run()
         if (screen == Screen.WINDOWS) immersive(true)
+        // The accessibility settings may have just been toggled; refresh the row's on/off summary.
+        if (screen == Screen.HOME) home.refresh(AvfLaunch.machine != null, status)
         applyDisplayMode()   // the Game Dashboard mode may have changed meanwhile
     }
 
@@ -426,6 +429,16 @@ class MainActivity : AppCompatActivity(), HomeScreen.Actions {
         super.onWindowFocusChanged(hasFocus)
         updateCapture()
     }
+
+    override fun onDestroy() {
+        if (KeyFilter.host === this) KeyFilter.host = null
+        super.onDestroy()
+    }
+
+    /** A resumed activity can still lose keyboard focus to another window or a system dialog. */
+    internal fun isKeyFilterActive(): Boolean =
+        ::guest.isInitialized && screen == Screen.WINDOWS && hasWindowFocus() &&
+            lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && AvfLaunch.machine != null
 
     private fun mousePresent() = android.view.InputDevice.getDeviceIds().any { id ->
         val d = android.view.InputDevice.getDevice(id) ?: return@any false
@@ -1526,7 +1539,7 @@ class MainActivity : AppCompatActivity(), HomeScreen.Actions {
         const val GAME_SPEED = "gameMouseSpeed"
         const val FPS_HUD = "fpsHud"
         private const val EXTRA_PREPARE_ISO = "prepareIso"
-        private val HOST_KEYS = setOf(
+        val HOST_KEYS = setOf(
             KeyEvent.KEYCODE_BACK,
             KeyEvent.KEYCODE_HOME,
             KeyEvent.KEYCODE_POWER,
