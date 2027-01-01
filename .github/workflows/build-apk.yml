@@ -50,6 +50,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Test first-logon tuning with simulated guest settings
+        shell: pwsh
+        run: ./tools/test-tuning.ps1
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -232,21 +236,28 @@ jobs:
           "${sdk_root}/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk"
           python3 - "$official" "$apk" <<'PY'
           import hashlib
+          from pathlib import Path
           import sys
           import zipfile
 
           official_path, built_path = sys.argv[1], sys.argv[2]
           with zipfile.ZipFile(official_path) as official, zipfile.ZipFile(built_path) as built:
               built_names = set(built.namelist())
+              for script in ('firstboot.cmd', 'debloat.cmd', 'debloat.ps1'):
+                  packaged = built.read('assets/machine/guest/' + script)
+                  source = Path('tools/offline/guest', script).read_bytes().replace(b'\r\n', b'\n')
+                  expected = source.replace(b'\n', b'\r\n') if script.endswith('.cmd') else source
+                  if packaged != expected:
+                      sys.exit(f'stale or incorrectly packaged first-logon script: {script}')
               libs = sorted(
                   n for n in official.namelist()
                   if n.startswith("lib/arm64-v8a/") and n.endswith(".so")
               )
               if not libs:
                   sys.exit("the official APK has no arm64-v8a libraries")
-              missing = [n for n in libs if n not in built_names]
-              if missing:
-                  sys.exit(f"built APK is missing native libraries: {missing}")
+              packaged = {n for n in built_names if n.startswith("lib/arm64-v8a/") and n.endswith(".so")}
+              if packaged != set(libs):
+                  sys.exit(f"native library set differs from official APK: {sorted(packaged ^ set(libs))}")
               for name in libs:
                   if hashlib.sha256(official.read(name)).hexdigest() != hashlib.sha256(built.read(name)).hexdigest():
                       sys.exit(f"native library differs from the official APK: {name}")
