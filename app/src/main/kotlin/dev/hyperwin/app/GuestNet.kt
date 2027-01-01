@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.wifi.WifiManager
 import android.util.Log
-import java.io.InputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.Inet4Address
@@ -39,6 +38,8 @@ class GuestNet(private val ctx: Context, private val lan: Boolean, private val t
     private val tcp = ConcurrentHashMap<Long, Tcp>()
     private val udp = ConcurrentHashMap<Int, Udp>()
     private val listeners = ConcurrentHashMap<Int, ServerSocket>()
+    private val sshLock = Any()
+    private var sshServer: ServerSocket? = null
     private val ipId = AtomicInteger(1)
     private var multicastLock: WifiManager.MulticastLock? = null
     @Volatile private var closed = false
@@ -76,6 +77,7 @@ class GuestNet(private val ctx: Context, private val lan: Boolean, private val t
 
     fun close() {
         closed = true
+        setSshForward(false)
         tcp.values.forEach { it.abort(false) }
         udp.values.forEach { it.close() }
         listeners.values.forEach { runCatching { it.close() } }
@@ -201,7 +203,8 @@ class GuestNet(private val ctx: Context, private val lan: Boolean, private val t
      * neither reorders nor (normally) drops, so this keeps only what correctness needs: sequence
      * tracking, the guest's receive window, and a slow resend of unacknowledged data.
      */
-    private inner class Tcp(val guestPort: Int, val remote: InetAddress, val remotePort: Int, val inbound: Boolean) {
+    private inner class Tcp(val guestPort: Int, val remote: InetAddress, val remotePort: Int, val inbound: Boolean,
+                            val ssh: Boolean = false) {
         val id = key(guestPort, remote, remotePort)
         val lock = Object()
         var socket: Socket? = null
@@ -214,7 +217,8 @@ class GuestNet(private val ctx: Context, private val lan: Boolean, private val t
         var mss = MTU - 40
         var guestFin = false
         var ourFin = false
-        var lastProgress = System.nanoTime()
+        val createdAt = System.nanoTime()
+        var lastProgress = createdAt
         val unacked = ArrayDeque<Pair<Int, ByteArray>>()   // (seq, packet) awaiting the guest's ACK
         val toRemote = LinkedBlockingQueue<ByteArray>()
         val queued = AtomicInteger(0)
@@ -243,7 +247,7 @@ class GuestNet(private val ctx: Context, private val lan: Boolean, private val t
         fun abort(reset: Boolean) {
             synchronized(lock) {
                 if (dead) return
-                if (reset) segment(RST or ACK)
+                if (reset) runCatching { segment(RST or ACK) }
                 dead = true
                 lock.notifyAll()
             }
@@ -263,10 +267,10 @@ class GuestNet(private val ctx: Context, private val lan: Boolean, private val t
 
         fun startPumps() {
             val s = socket ?: return
-            Thread({ pumpFromRemote(s.getInputStream()) }, "hw-tcp-r").apply { isDaemon = true; start() }
+            Thread({ pumpFromRemote(s) }, "hw-tcp-r").apply { isDaemon = true; start() }
             Thread({
-                val out = s.getOutputStream()
                 try {
+                    val out = s.getOutputStream()
                     while (true) {
                         val chunk = toRemote.take()
                         if (chunk === CLOSE) break
@@ -282,9 +286,10 @@ class GuestNet(private val ctx: Context, private val lan: Boolean, private val t
             }, "hw-tcp-w").apply { isDaemon = true; start() }
         }
 
-        private fun pumpFromRemote(input: InputStream) {
+        private fun pumpFromRemote(s: Socket) {
             val buf = ByteArray(mss.coerceAtMost(32768))
             try {
+                val input = s.getInputStream()
                 while (true) {
                     var room: Int
                     synchronized(lock) {
@@ -377,7 +382,10 @@ class GuestNet(private val ctx: Context, private val lan: Boolean, private val t
         /** Resend the oldest unacknowledged segment if the guest has been silent about it. */
         fun tick(now: Long) {
             synchronized(lock) {
-                if (dead || unacked.isEmpty() || now - lastProgress < 1_000_000_000L) return
+                if (dead) return
+                // Retransmitting a SYN updates lastProgress, not the handshake deadline.
+                if (inbound && !established && now - createdAt > 10_000_000_000L) { abort(false); return }
+                if (unacked.isEmpty() || now - lastProgress < 1_000_000_000L) return
                 lastProgress = now
                 send(unacked.first().second)
             }
@@ -418,7 +426,7 @@ class GuestNet(private val ctx: Context, private val lan: Boolean, private val t
         conn.rcvNxt = i32(p, ihl + 4) + 1
         conn.mss = minOf(conn.mss, synMss(p, ihl, ((p[ihl + 12].toInt() and 0xf0) shr 4) * 4))
         conn.guestWnd = u16(p, ihl + 14)
-        tcp[id] = conn
+        if (tcp.putIfAbsent(id, conn) != null) return
         Thread({
             val s = Socket()
             val ok = runCatching {
@@ -449,6 +457,55 @@ class GuestNet(private val ctx: Context, private val lan: Boolean, private val t
         out[33] = RST.toByte()
         l4Checksum(out, 6)
         send(out)
+    }
+
+    // ---- NAT only: explicit loopback SSH forward, independent of LAN port mirroring ----
+
+    fun setSshForward(enabled: Boolean): Boolean = synchronized(sshLock) {
+        if (!enabled) {
+            val server = sshServer ?: return true
+            sshServer = null
+            val stopped = runCatching { server.close() }.isSuccess
+            tcp.values.forEach { if (it.ssh) it.abort(!closed) }
+            return stopped
+        }
+        if (closed || lan || lanActive) return false
+        if (sshServer != null) return true
+        val server = try { ServerSocket() } catch (e: Exception) { return false }
+        try {
+            server.reuseAddress = true
+            server.bind(InetSocketAddress(addr(127, 0, 0, 1), 22222))
+            sshServer = server
+            Thread({ acceptSsh(server) }, "hw-ssh").apply { isDaemon = true; start() }
+            true
+        } catch (e: Exception) {
+            sshServer = null
+            runCatching { server.close() }
+            Log.w("HyperWinNet", "Could not start loopback SSH forward", e)
+            false
+        }
+    }
+
+    private fun acceptSsh(server: ServerSocket) {
+        try {
+            while (!server.isClosed) {
+                val s = try { server.accept() } catch (e: Exception) { break }
+                val conn = Tcp(22, hostIp, s.port, inbound = true, ssh = true)
+                conn.socket = s
+                runCatching { s.tcpNoDelay = true }
+                // A previous accept may return after disable, even after a new listener starts.
+                val registered = synchronized(sshLock) {
+                    !closed && sshServer === server && s.inetAddress.isLoopbackAddress &&
+                        tcp.putIfAbsent(conn.id, conn) == null
+                }
+                if (!registered) { runCatching { s.close() }; continue }
+                try {
+                    synchronized(conn.lock) { if (!conn.dead) conn.segment(SYN, synMss = true) }
+                } catch (e: Exception) { conn.abort(false) }
+            }
+        } finally {
+            synchronized(sshLock) { if (sshServer === server) setSshForward(false) }
+        }
     }
 
     // ---- LAN mode: accept traffic for the ports Windows programs opened ----
@@ -487,11 +544,7 @@ class GuestNet(private val ctx: Context, private val lan: Boolean, private val t
         while (!closed) {
             Thread.sleep(500)
             val now = System.nanoTime()
-            tcp.values.forEach { c ->
-                c.tick(now)
-                // An inbound connection the guest never answered (firewall) is dropped after a while.
-                if (c.inbound && !c.established && now - c.lastProgress > 10_000_000_000L) c.abort(false)
-            }
+            tcp.values.forEach { it.tick(now) }
             udp.values.forEach { if (!it.pinned && now - it.lastUse > 120_000_000_000L) it.close() }
         }
     }

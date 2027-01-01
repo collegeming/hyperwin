@@ -116,6 +116,9 @@
 
     <!-- Network. -->
     <string name="home_section_network">Network</string>
+    <string name="home_ssh_forward">Local SSH forwarding (ADB)</string>
+    <string name="home_ssh_summary">NAT only: tablet 127.0.0.1:22222 to Windows port 22. Configure key-only SSH in Windows. Other local apps can attempt connections. Turning this off disconnects SSH sessions.</string>
+    <string name="home_ssh_error">SSH forwarding failed. Turn off LAN mode and make sure local port 22222 is free, then retry.</string>
     <string name="home_lan_mode">Use this phone\'s Wi-Fi address</string>
     <string name="home_lan_mode_summary">Other devices on your network can reach Windows directly. Turn on for LAN games.</string>
 

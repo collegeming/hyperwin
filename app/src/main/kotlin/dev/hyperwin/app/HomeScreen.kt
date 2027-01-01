@@ -662,14 +662,46 @@ class HomeScreen(
             VsockInput.gameSpeed = v
         }.keepVisibleWhenCollapsed())
 
-    private fun network(machine: Machine) = Ui.section(ctx, ctx.getString(R.string.home_section_network),
-        Ui.switchRow(ctx, ctx.getString(R.string.home_lan_mode),
-            ctx.getString(R.string.home_lan_mode_summary),
-            machine.lanMode) { on ->
+    private fun network(machine: Machine): View {
+        val lan = Ui.switch(ctx, machine.lanMode) { }
+        val ssh = Ui.switch(ctx, machine.sshForward) { }
+        fun updateEnabled() {
+            lan.isEnabled = !ssh.isChecked
+            ssh.isEnabled = !lan.isChecked
+        }
+        updateEnabled()
+        lan.setOnCheckedChangeListener { _, on ->
             machine.lanMode = on
             machine.save()
+            updateEnabled()
             GuestAgent.setLanMode(on)
-        }.keepVisibleWhenCollapsed())
+        }
+        ssh.setOnCheckedChangeListener { _, on ->
+            if (machine.sshForward == on) return@setOnCheckedChangeListener
+            lan.isEnabled = false
+            ssh.isEnabled = false
+            Thread({
+                val ok = GuestAgent.setSshForward(on)
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    if (ok) {
+                        machine.sshForward = on
+                        machine.save()
+                    } else {
+                        ssh.isChecked = machine.sshForward
+                        android.widget.Toast.makeText(ctx, R.string.home_ssh_error, android.widget.Toast.LENGTH_LONG).show()
+                    }
+                    updateEnabled()
+                }
+            }, "hw-ssh-setting").start()
+        }
+        return Ui.section(ctx, ctx.getString(R.string.home_section_network),
+            Ui.row(ctx, ctx.getString(R.string.home_lan_mode), ctx.getString(R.string.home_lan_mode_summary), lan) {
+                if (lan.isEnabled) lan.toggle()
+            }.keepVisibleWhenCollapsed(),
+            Ui.row(ctx, ctx.getString(R.string.home_ssh_forward), ctx.getString(R.string.home_ssh_summary), ssh) {
+                if (ssh.isEnabled) ssh.toggle()
+            }.keepVisibleWhenCollapsed())
+    }
 
     private fun files() = Ui.section(ctx, ctx.getString(R.string.home_section_files),
         Ui.switchRow(ctx, ctx.getString(R.string.home_phone_storage),

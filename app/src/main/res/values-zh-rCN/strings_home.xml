@@ -116,6 +116,9 @@
 
     <!-- 网络。 -->
     <string name="home_section_network">网络</string>
+    <string name="home_ssh_forward">本机 SSH 转发（ADB）</string>
+    <string name="home_ssh_summary">仅限 NAT：平板 127.0.0.1:22222 → Windows 端口 22。需在 Windows 开启密钥登录。本机其他应用也可尝试连接。关闭后断开 SSH 会话。</string>
+    <string name="home_ssh_error">SSH 转发未启动。请关闭局域网模式，确认本机端口 22222 未被占用后重试。</string>
     <string name="home_lan_mode">使用此手机的 Wi-Fi 地址</string>
     <string name="home_lan_mode_summary">同一网络中的其他设备可直接访问 Windows。玩局域网游戏时开启。</string>
 
