@@ -523,7 +523,20 @@ class MainActivity : AppCompatActivity(), HomeScreen.Actions {
     private fun immersive(on: Boolean) {
         val controller = WindowCompat.getInsetsController(window, root)
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        // The activity draws behind transparent system bars. The default white status/navigation
+        // icons are unreadable on the light Material 3 surfaces, so follow the day/night theme
+        // instead: dark icons on a light screen, light icons on a dark one. While Windows is
+        // showing, the bars are hidden and only appear transiently over the black guest view.
+        val lightBars = !on && (resources.configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_NIGHT_MASK) != android.content.res.Configuration.UI_MODE_NIGHT_YES
+        controller.isAppearanceLightStatusBars = lightBars
+        controller.isAppearanceLightNavigationBars = lightBars
         if (on) controller.hide(WindowInsetsCompat.Type.systemBars()) else controller.show(WindowInsetsCompat.Type.systemBars())
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::root.isInitialized) immersive(screen == Screen.WINDOWS)
     }
 
     // ---- toolbar over Windows: a top grabber pill that expands into a centered semi-transparent modal ----
